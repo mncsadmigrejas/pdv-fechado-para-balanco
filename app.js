@@ -330,7 +330,7 @@
       cfg.saldos = cfg.saldos || {}; cfg.saldos[sessao.filial] = r.saldo - pend.filter(function (h) { return h.status !== 'CANCELADA'; }).reduce(function (a, h) { return a + h.qtd; }, 0);
       ls.set('pdv_config', cfg);
       r.saldo = cfg.saldos[sessao.filial];
-      renderHoje(r, 'todos os caixas da filial');
+      renderHoje(r, 'todos os caixas');
     } catch (e) { if (ehErroCodigo(e)) pedirNovoCodigo(sessao.filial, msgErro(e)); }
   }
   function horaDe(iso) { var d = new Date(iso); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); }
@@ -345,10 +345,16 @@
     return r;
   }
   function renderHoje(r, fonte) {
-    $('kTotal').textContent = brl(r.total);
-    $('kFonte').textContent = fonte;
+    var minhas = {}, meusLivros = 0;
+    r.lista.forEach(function (v) {
+      if (v.status === 'CANCELADA' || v.vendedor !== sessao.vendedor) return;
+      minhas[v.id] = 1; meusLivros += v.qtd;
+    });
+    var nMinhas = Object.keys(minhas).length;
+    $('kMinhas').textContent = nMinhas;
+    $('kMinhasSub').textContent = sessao.vendedor + ' · ' + meusLivros + (meusLivros === 1 ? ' livro' : ' livros');
     $('kLivros').textContent = r.livros;
-    $('kVendas').textContent = r.vendas + (r.vendas === 1 ? ' venda' : ' vendas');
+    $('kVendas').textContent = r.vendas + (r.vendas === 1 ? ' venda' : ' vendas') + ' · ' + fonte;
     $('kSaldo').textContent = typeof r.saldo === 'number' ? r.saldo : '—';
     var pags = Object.keys(r.porPagamento);
     $('listaPag').innerHTML = pags.length ? pags.map(function (p) { return '<li><div class="info"><b>' + esc(p) + '</b></div><div class="valor mono">' + brl(r.porPagamento[p]) + '</div></li>'; }).join('') : '<li class="vazio">Nenhuma venda hoje ainda.</li>';
