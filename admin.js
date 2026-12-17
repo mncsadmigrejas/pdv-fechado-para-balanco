@@ -126,38 +126,86 @@
     document.querySelectorAll('[data-delmov]').forEach(function (b) { b.onclick = function () { excluirMov(b.dataset.delmov); }; });
   }
 
+  function linkPDV() { return location.href.replace(/admin\.html.*$/, ''); }
+  function msgCodigo(f) { return 'PDV do livro Fechado Para Balanço\nIgreja: ' + f.filial + '\nCódigo de acesso: ' + f.codigo + '\nApp: ' + linkPDV(); }
+  function igreja(n) { return (dados.igrejas || []).filter(function (x) { return x.filial === n; })[0]; }
+
   function renderCodigos() {
-    var fs = dados.filiais.filter(function (f) { return f.ativa; }).sort(function (a, b) { return a.filial.localeCompare(b.filial); });
-    $('listaCodigos').innerHTML = fs.map(function (f) {
-      return '<li><div class="info"><b>' + esc(f.filial) + '</b></div>' +
-        '<div class="valor mono" style="font-size:18px;letter-spacing:.12em">' + (f.codigo ? esc(f.codigo) : '<span class="tag canc">sem código</span>') + '</div>' +
-        '<button class="btn claro peq" data-copiar="' + esc(f.filial) + '">Copiar</button>' +
-        '<button class="btn claro peq" data-zap="' + esc(f.filial) + '">WhatsApp</button>' +
-        '<button class="btn contorno peq" data-novocod="' + esc(f.filial) + '">Novo código</button></li>';
-    }).join('');
-    function msg(f) {
-      var url = location.href.replace(/admin\.html.*$/, '');
-      return 'PDV do livro Fechado Para Balanço\nFilial: ' + f.filial + '\nCódigo de acesso: ' + f.codigo + '\nApp: ' + url;
-    }
-    function achar(n) { return dados.filiais.filter(function (x) { return x.filial === n; })[0]; }
+    var busca = ($('buscaIgreja').value || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    var lista = (dados.igrejas || []).slice().sort(function (a, b) { return (b.ativa - a.ativa) || a.filial.localeCompare(b.filial); })
+      .filter(function (f) { return !busca || f.filial.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').indexOf(busca) >= 0; });
+    $('listaCodigos').innerHTML = lista.length ? lista.map(function (f) {
+      return '<li' + (f.ativa ? '' : ' style="opacity:.55"') + '><div class="info"><b>' + esc(f.filial) + '</b>' +
+        (f.ativa ? '' : '<span class="tag">desativada</span>') + '</div>' +
+        '<div class="valor mono" style="font-size:20px;letter-spacing:.18em;min-width:70px;text-align:right">' + (f.codigo ? esc(f.codigo) : '<span class="tag canc">sem código</span>') + '</div>' +
+        (f.ativa && f.codigo ? '<button class="btn claro peq" data-zap="' + esc(f.filial) + '" title="Enviar pelo WhatsApp">WhatsApp</button>' +
+          '<button class="btn claro peq" data-copiar="' + esc(f.filial) + '">Copiar</button>' : '') +
+        '<button class="btn contorno peq" data-gerenciar="' + esc(f.filial) + '">Gerenciar</button></li>';
+    }).join('') : '<li class="vazio">Nenhuma igreja encontrada.</li>';
     document.querySelectorAll('[data-copiar]').forEach(function (b) { b.onclick = function () {
-      var f = achar(b.dataset.copiar);
-      (navigator.clipboard ? navigator.clipboard.writeText(msg(f)) : Promise.reject()).then(function () { API.toast('Copiado', 'ok'); }, function () { prompt('Copie:', msg(f)); });
+      var t = msgCodigo(igreja(b.dataset.copiar));
+      (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(function () { API.toast('Copiado', 'ok'); }, function () { prompt('Copie:', t); });
     }; });
     document.querySelectorAll('[data-zap]').forEach(function (b) { b.onclick = function () {
-      window.open('https://wa.me/?text=' + encodeURIComponent(msg(achar(b.dataset.zap))), '_blank');
+      window.open('https://wa.me/?text=' + encodeURIComponent(msgCodigo(igreja(b.dataset.zap))), '_blank');
     }; });
-    document.querySelectorAll('[data-novocod]').forEach(function (b) { b.onclick = async function () {
-      var n = b.dataset.novocod;
-      if (!confirm('Gerar um novo código para ' + n + '? O código atual para de funcionar e a filial vai precisar do novo.')) return;
-      b.disabled = true;
-      try { var r = await API.post({ action: 'adminNovoCodigo', pin: sess.pin, filial: n }); API.toast('Novo código de ' + n + ': ' + r.codigo, 'ok'); await carregar(); $('listaCodigos').classList.remove('oculto'); }
-      catch (e) { API.toast(e.message, 'erro'); b.disabled = false; }
-    }; });
+    document.querySelectorAll('[data-gerenciar]').forEach(function (b) { b.onclick = function () { gerenciarIgreja(b.dataset.gerenciar); }; });
   }
-  $('btnMostrarCod').onclick = function () {
-    var l = $('listaCodigos'); l.classList.toggle('oculto');
-    this.textContent = l.classList.contains('oculto') ? 'Mostrar códigos' : 'Esconder códigos';
+  $('buscaIgreja').oninput = function () { if (dados) renderCodigos(); };
+
+  async function acaoAdmin(body, okMsg) {
+    var r = await API.post(Object.assign({ pin: sess.pin }, body));
+    API.toast(okMsg(r), 'ok');
+    await carregar();
+    return r;
+  }
+
+  function gerenciarIgreja(nome) {
+    var f = igreja(nome);
+    abrirModal('<span class="sobre">Gerenciar igreja</span><h2 class="titulo" style="font-size:32px;margin:6px 0 14px">' + esc(f.filial) + '</h2>' +
+      '<label class="campo"><span>Código de acesso (4 números)</span>' +
+      '<div class="linha-flex"><input id="gCod" class="input mono" inputmode="numeric" maxlength="4" value="' + esc(f.codigo) + '" style="flex:1;font-size:22px;letter-spacing:.3em">' +
+      '<button class="btn claro" id="gSortear" type="button">Gerar outro</button></div></label>' +
+      '<p class="pequeno" style="margin-top:-6px">Ao salvar, o código antigo para de funcionar e os caixas dessa igreja vão precisar do novo.</p>' +
+      '<div class="grid2" style="margin-bottom:18px"><button class="btn claro" data-fechar>Fechar</button><button class="btn vermelho" id="gSalvar">Salvar código</button></div>' +
+      '<div class="aviso ' + (f.ativa ? 'cinza' : 'amarelo') + '" style="align-items:center"><span style="flex:1">' +
+        (f.ativa ? 'Igreja <b>ativa</b>: aparece na lista do PDV.' : 'Igreja <b>desativada</b>: não aparece no PDV e não consegue lançar vendas.') + '</span>' +
+        '<button class="btn ' + (f.ativa ? 'contorno' : 'vermelho') + ' peq" id="gAtivar">' + (f.ativa ? 'Desativar' : 'Reativar') + '</button></div>');
+    $('gSortear').onclick = async function () {
+      if (!confirm('Gerar um código novo aleatório para ' + f.filial + '?')) return;
+      this.disabled = true;
+      try { await acaoAdmin({ action: 'adminNovoCodigo', filial: f.filial }, function (r) { return 'Novo código de ' + f.filial + ': ' + r.codigo; }); gerenciarIgreja(f.filial); }
+      catch (e) { API.toast(e.message, 'erro'); this.disabled = false; }
+    };
+    $('gSalvar').onclick = async function () {
+      var c = $('gCod').value.trim();
+      if (!/^\d{4}$/.test(c)) return API.toast('O código precisa ter 4 números', 'erro');
+      if (c === f.codigo) return fecharModal();
+      this.disabled = true;
+      try { await acaoAdmin({ action: 'adminDefinirCodigo', filial: f.filial, codigo: c }, function () { return 'Código de ' + f.filial + ' salvo'; }); fecharModal(); }
+      catch (e) { API.toast(e.message, 'erro'); this.disabled = false; }
+    };
+    $('gAtivar').onclick = async function () {
+      var ativar = !f.ativa;
+      if (!ativar && !confirm('Desativar ' + f.filial + '? Ela some da lista do PDV e não consegue lançar vendas. O histórico continua na planilha.')) return;
+      this.disabled = true;
+      try { await acaoAdmin({ action: 'adminAtivarFilial', filial: f.filial, ativa: ativar }, function () { return f.filial + (ativar ? ' reativada' : ' desativada'); }); fecharModal(); }
+      catch (e) { API.toast(e.message, 'erro'); this.disabled = false; }
+    };
+  }
+
+  $('btnNovaIgreja').onclick = function () {
+    abrirModal('<span class="sobre">Igrejas</span><h2 class="titulo" style="font-size:32px;margin:6px 0 14px">Nova igreja</h2>' +
+      '<label class="campo"><span>Nome da igreja</span><input id="nNome" class="input" maxlength="60" placeholder="Ex.: Recreio"></label>' +
+      '<p class="pequeno" style="margin-top:-6px">O código de acesso é gerado automaticamente. Depois você pode trocá-lo em Gerenciar.</p>' +
+      '<div class="grid2"><button class="btn claro" data-fechar>Cancelar</button><button class="btn vermelho" id="nSalvar">Cadastrar</button></div>');
+    setTimeout(function () { $('nNome').focus(); }, 80);
+    $('nSalvar').onclick = async function () {
+      var n = $('nNome').value.trim(); if (n.length < 2) return API.toast('Digite o nome da igreja', 'erro');
+      this.disabled = true; this.textContent = 'Cadastrando…';
+      try { await acaoAdmin({ action: 'adminNovaFilial', nome: n }, function (r) { return r.filial + ' cadastrada · código ' + r.codigo; }); fecharModal(); }
+      catch (e) { API.toast(e.message, 'erro'); this.disabled = false; this.textContent = 'Cadastrar'; }
+    };
   };
 
   function renderVendas() {

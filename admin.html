@@ -92,15 +92,16 @@
     </div>
 
     <div class="card">
-      <div class="linha-flex" style="margin-bottom:4px"><h2 style="margin:0">Códigos de acesso das filiais</h2><span class="spacer"></span>
-        <button class="btn claro peq" id="btnMostrarCod">Mostrar códigos</button></div>
-      <p class="pequeno" style="margin:4px 0 8px">Cada filial entra no PDV com o próprio código. Se um código vazar, gere um novo: o código antigo para de funcionar na hora.</p>
-      <ul class="lista oculto" id="listaCodigos"></ul>
-    </div>
-
-    <div class="card">
       <h2>Por forma de pagamento</h2>
       <ul class="lista" id="listaPag"></ul>
+    </div>
+
+    <div class="card" id="cardIgrejas">
+      <div class="linha-flex" style="margin-bottom:6px"><h2 style="margin:0">Igrejas e códigos de acesso</h2><span class="spacer"></span>
+        <input id="buscaIgreja" class="input" placeholder="Buscar igreja" style="width:180px;padding:8px 12px;font-size:14px">
+        <button class="btn vermelho peq" id="btnNovaIgreja">+ Nova igreja</button></div>
+      <p class="pequeno" style="margin:0 0 6px">Cada igreja entra no PDV com o próprio código de 4 números. Toque em <b>Gerenciar</b> para trocar o código ou desativar a igreja. Um código trocado passa a valer na hora.</p>
+      <ul class="lista" id="listaCodigos"></ul>
     </div>
 
     <div class="grid-2col" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:14px">

@@ -68,6 +68,9 @@ function doPost(e) {
       case 'adminExcluirMov': checarPin_(body.pin); return json_(excluirMovimento_(body.id));
       case 'adminCancelar': checarPin_(body.pin); return json_(cancelarVenda_(body.id, body.por, body.motivo, true));
       case 'adminNovoCodigo': checarPin_(body.pin); return json_(novoCodigo_(body.filial));
+      case 'adminDefinirCodigo': checarPin_(body.pin); return json_(definirCodigo_(body.filial, body.codigo));
+      case 'adminNovaFilial': checarPin_(body.pin); return json_(novaFilial_(body.nome));
+      case 'adminAtivarFilial': checarPin_(body.pin); return json_(ativarFilial_(body.filial, body.ativa));
       default: return json_({ ok: false, erro: 'Ação desconhecida' });
     }
   } catch (err) {
@@ -260,7 +263,8 @@ function painelAdmin_(de, ate) {
     totais: totais, filiais: lista,
     movimentos: movs.slice(-80).reverse(),
     vendas: ultimas.slice(-150).reverse(),
-    config: getConfigPublica_()
+    config: getConfigPublica_(),
+    igrejas: lerTodasFiliais_().map(function (f) { return { filial: f.filial, ativa: f.ativa, codigo: f.codigo }; })
   };
 }
 
@@ -364,8 +368,10 @@ function mapaCodigos_() {
 
 function checarFilial_(filial, codigo) {
   if (!filial) throw new Error('Filial não informada');
-  var esperado = mapaCodigos_()[String(filial).trim()];
-  if (esperado === undefined) throw new Error('Filial não encontrada');
+  var f = lerTodasFiliais_().filter(function (x) { return x.filial === String(filial).trim(); })[0];
+  if (!f) throw new Error('Filial não encontrada');
+  if (!f.ativa) throw new Error('Esta igreja está desativada no PDV. Fale com o administrador.');
+  var esperado = f.codigo;
   if (!esperado) throw new Error('CODIGO: Esta filial ainda não tem código. Peça ao administrador.');
   var cache = CacheService.getScriptCache();
   var chave = 'erros_' + Utilities.base64EncodeWebSafe(String(filial));
@@ -405,6 +411,55 @@ function gerarCodigosFaltantes() {
   sh.getRange(2, 3, v.length, 1).setNumberFormat('@');
   var out = v.map(function (r) { return [String(r[0]).trim() && !String(r[2]).trim() ? gerarCodigo_(usados) : String(r[2]).trim()]; });
   sh.getRange(2, 3, out.length, 1).setValues(out);
+}
+
+/** Todas as filiais da aba, ativas ou não, com a linha de cada uma */
+function lerTodasFiliais_() {
+  var sh = aba_(ABAS.FILIAIS);
+  if (sh.getLastRow() < 2) return [];
+  return sh.getRange(2, 1, sh.getLastRow() - 1, 3).getValues().map(function (r, i) {
+    var a = String(r[1]).trim().toUpperCase();
+    return { filial: String(r[0]).trim(), ativa: !(a === 'NÃO' || a === 'NAO'), codigo: String(r[2]).trim(), linha: i + 2 };
+  }).filter(function (f) { return f.filial; });
+}
+
+function acharFilial_(filial) {
+  var f = lerTodasFiliais_().filter(function (x) { return x.filial === String(filial || '').trim(); })[0];
+  if (!f) throw new Error('Igreja não encontrada');
+  return f;
+}
+
+function definirCodigo_(filial, codigo) {
+  codigo = String(codigo || '').trim();
+  if (!/^\d{4}$/.test(codigo)) throw new Error('O código precisa ter 4 números');
+  var f = acharFilial_(filial);
+  var outra = lerTodasFiliais_().filter(function (x) { return x.codigo === codigo && x.filial !== f.filial; })[0];
+  if (outra) throw new Error('Esse código já é usado por ' + outra.filial);
+  aba_(ABAS.FILIAIS).getRange(f.linha, 3).setNumberFormat('@').setValue(codigo);
+  return { ok: true, filial: f.filial, codigo: codigo };
+}
+
+function novaFilial_(nome) {
+  nome = String(nome || '').trim().replace(/\s+/g, ' ');
+  if (nome.length < 2) throw new Error('Digite o nome da igreja');
+  var todas = lerTodasFiliais_();
+  if (todas.some(function (x) { return x.filial.toLowerCase() === nome.toLowerCase(); })) throw new Error('Essa igreja já existe');
+  var usados = {};
+  todas.forEach(function (x) { if (x.codigo) usados[x.codigo] = 1; });
+  var c = gerarCodigo_(usados);
+  var sh = aba_(ABAS.FILIAIS);
+  var linha = sh.getLastRow() + 1;
+  sh.getRange(linha, 3).setNumberFormat('@');
+  sh.getRange(linha, 1, 1, 3).setValues([[nome, 'SIM', c]]);
+  atualizarResumo();
+  return { ok: true, filial: nome, codigo: c };
+}
+
+function ativarFilial_(filial, ativa) {
+  var f = acharFilial_(filial);
+  aba_(ABAS.FILIAIS).getRange(f.linha, 2).setValue(ativa ? 'SIM' : 'NÃO');
+  atualizarResumo();
+  return { ok: true, filial: f.filial, ativa: !!ativa };
 }
 
 function novoCodigo_(filial) {
