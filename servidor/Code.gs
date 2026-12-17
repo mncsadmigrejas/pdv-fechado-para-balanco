@@ -367,12 +367,27 @@ function checarFilial_(filial, codigo) {
   var esperado = mapaCodigos_()[String(filial).trim()];
   if (esperado === undefined) throw new Error('Filial não encontrada');
   if (!esperado) throw new Error('CODIGO: Esta filial ainda não tem código. Peça ao administrador.');
-  if (String(codigo || '').trim() !== esperado) throw new Error('CODIGO: Código da filial incorreto');
+  var cache = CacheService.getScriptCache();
+  var chave = 'erros_' + Utilities.base64EncodeWebSafe(String(filial));
+  var erros = Number(cache.get(chave) || 0);
+  if (erros >= 10) throw new Error('Muitas tentativas com código errado nesta filial. Aguarde 15 minutos.');
+  if (String(codigo || '').trim() !== esperado) {
+    cache.put(chave, String(erros + 1), 900);
+    throw new Error('CODIGO: Código da filial incorreto');
+  }
+}
+
+/** Troca o código de TODAS as filiais (use pelo editor do Apps Script) */
+function regerarTodosOsCodigos() {
+  var sh = aba_(ABAS.FILIAIS);
+  if (sh.getLastRow() < 2) return;
+  sh.getRange(2, 3, sh.getLastRow() - 1, 1).clearContent();
+  gerarCodigosFaltantes();
 }
 
 function gerarCodigo_(usados) {
   var c;
-  do { c = String(Math.floor(100000 + Math.random() * 900000)); } while (usados[c]);
+  do { c = String(Math.floor(1000 + Math.random() * 9000)); } while (usados[c]);
   usados[c] = 1;
   return c;
 }
