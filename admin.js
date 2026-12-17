@@ -135,12 +135,13 @@
     var lista = (dados.igrejas || []).slice().sort(function (a, b) { return (b.ativa - a.ativa) || a.filial.localeCompare(b.filial); })
       .filter(function (f) { return !busca || f.filial.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').indexOf(busca) >= 0; });
     $('listaCodigos').innerHTML = lista.length ? lista.map(function (f) {
-      return '<li' + (f.ativa ? '' : ' style="opacity:.55"') + '><div class="info"><b>' + esc(f.filial) + '</b>' +
-        (f.ativa ? '' : '<span class="tag">desativada</span>') + '</div>' +
-        '<div class="valor mono" style="font-size:20px;letter-spacing:.18em;min-width:70px;text-align:right">' + (f.codigo ? esc(f.codigo) : '<span class="tag canc">sem código</span>') + '</div>' +
+      return '<li class="igreja' + (f.ativa ? '' : ' inativa') + '"><div class="nome"><b>' + esc(f.filial) + '</b>' +
+        (f.ativa ? '' : ' <span class="tag">desativada</span>') + '</div>' +
+        '<div class="cod mono">' + (f.codigo ? esc(f.codigo) : '<span class="tag canc">sem código</span>') + '</div>' +
+        '<div class="botoes">' +
         (f.ativa && f.codigo ? '<button class="btn claro peq" data-zap="' + esc(f.filial) + '" title="Enviar pelo WhatsApp">WhatsApp</button>' +
           '<button class="btn claro peq" data-copiar="' + esc(f.filial) + '">Copiar</button>' : '') +
-        '<button class="btn contorno peq" data-gerenciar="' + esc(f.filial) + '">Gerenciar</button></li>';
+        '<button class="btn contorno peq" data-gerenciar="' + esc(f.filial) + '">Gerenciar</button></div></li>';
     }).join('') : '<li class="vazio">Nenhuma igreja encontrada.</li>';
     document.querySelectorAll('[data-copiar]').forEach(function (b) { b.onclick = function () {
       var t = msgCodigo(igreja(b.dataset.copiar));

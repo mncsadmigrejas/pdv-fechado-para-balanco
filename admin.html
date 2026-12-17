@@ -29,6 +29,19 @@
   .barra i { display: block; height: 100%; background: var(--vermelho); }
   tr.clicavel { cursor: pointer; }
   tr.clicavel:hover td { background: #fafafa; }
+  .lista li.igreja { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 8px 12px; }
+  .igreja .nome { min-width: 0; }
+  .igreja .nome b { font-size: 15px; }
+  .igreja .cod { font-size: 20px; font-weight: 800; letter-spacing: .18em; text-align: right; }
+  .igreja .botoes { grid-column: 1 / -1; display: flex; gap: 6px; }
+  .igreja .botoes .btn { flex: 1; }
+  .igreja.inativa { opacity: .55; }
+  @media (min-width: 760px) {
+    .lista li.igreja { grid-template-columns: 1fr auto auto; }
+    .igreja .botoes { grid-column: auto; }
+    .igreja .botoes .btn { flex: none; }
+  }
+  #cardIgrejas .linha-flex #buscaIgreja { flex: 1; min-width: 140px; }
 </style>
 </head>
 <body>
