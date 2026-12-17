@@ -135,21 +135,11 @@
     var lista = (dados.igrejas || []).slice().sort(function (a, b) { return (b.ativa - a.ativa) || a.filial.localeCompare(b.filial); })
       .filter(function (f) { return !busca || f.filial.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').indexOf(busca) >= 0; });
     $('listaCodigos').innerHTML = lista.length ? lista.map(function (f) {
-      return '<li class="igreja' + (f.ativa ? '' : ' inativa') + '"><div class="nome"><b>' + esc(f.filial) + '</b>' +
-        (f.ativa ? '' : ' <span class="tag">desativada</span>') + '</div>' +
+      return '<li class="igreja' + (f.ativa ? '' : ' inativa') + '" data-gerenciar="' + esc(f.filial) + '" role="button" tabindex="0">' +
+        '<div class="nome"><b>' + esc(f.filial) + '</b>' + (f.ativa ? '' : '<span class="tag">desativada</span>') + '</div>' +
         '<div class="cod mono">' + (f.codigo ? esc(f.codigo) : '<span class="tag canc">sem código</span>') + '</div>' +
-        '<div class="botoes">' +
-        (f.ativa && f.codigo ? '<button class="btn claro peq" data-zap="' + esc(f.filial) + '" title="Enviar pelo WhatsApp">WhatsApp</button>' +
-          '<button class="btn claro peq" data-copiar="' + esc(f.filial) + '">Copiar</button>' : '') +
-        '<button class="btn contorno peq" data-gerenciar="' + esc(f.filial) + '">Gerenciar</button></div></li>';
+        '<svg class="seta" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M9 6l6 6-6 6"/></svg></li>';
     }).join('') : '<li class="vazio">Nenhuma igreja encontrada.</li>';
-    document.querySelectorAll('[data-copiar]').forEach(function (b) { b.onclick = function () {
-      var t = msgCodigo(igreja(b.dataset.copiar));
-      (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(function () { API.toast('Copiado', 'ok'); }, function () { prompt('Copie:', t); });
-    }; });
-    document.querySelectorAll('[data-zap]').forEach(function (b) { b.onclick = function () {
-      window.open('https://wa.me/?text=' + encodeURIComponent(msgCodigo(igreja(b.dataset.zap))), '_blank');
-    }; });
     document.querySelectorAll('[data-gerenciar]').forEach(function (b) { b.onclick = function () { gerenciarIgreja(b.dataset.gerenciar); }; });
   }
   $('buscaIgreja').oninput = function () { if (dados) renderCodigos(); };
@@ -163,7 +153,8 @@
 
   function gerenciarIgreja(nome) {
     var f = igreja(nome);
-    abrirModal('<span class="sobre">Gerenciar igreja</span><h2 class="titulo" style="font-size:32px;margin:6px 0 14px">' + esc(f.filial) + '</h2>' +
+    abrirModal('<span class="sobre">Igreja</span><h2 class="titulo" style="font-size:32px;margin:6px 0 14px">' + esc(f.filial) + '</h2>' +
+      (f.ativa && f.codigo ? '<div class="grid2" style="margin-bottom:18px"><button class="btn" id="gZap">Enviar pelo WhatsApp</button><button class="btn claro" id="gCopiar">Copiar mensagem</button></div>' : '') +
       '<label class="campo"><span>Código de acesso (4 números)</span>' +
       '<div class="linha-flex"><input id="gCod" class="input mono" inputmode="numeric" maxlength="4" value="' + esc(f.codigo) + '" style="flex:1;font-size:22px;letter-spacing:.3em">' +
       '<button class="btn claro" id="gSortear" type="button">Gerar outro</button></div></label>' +
@@ -172,6 +163,13 @@
       '<div class="aviso ' + (f.ativa ? 'cinza' : 'amarelo') + '" style="align-items:center"><span style="flex:1">' +
         (f.ativa ? 'Igreja <b>ativa</b>: aparece na lista do PDV.' : 'Igreja <b>desativada</b>: não aparece no PDV e não consegue lançar vendas.') + '</span>' +
         '<button class="btn ' + (f.ativa ? 'contorno' : 'vermelho') + ' peq" id="gAtivar">' + (f.ativa ? 'Desativar' : 'Reativar') + '</button></div>');
+    if ($('gZap')) {
+      $('gZap').onclick = function () { window.open('https://wa.me/?text=' + encodeURIComponent(msgCodigo(f)), '_blank'); };
+      $('gCopiar').onclick = function () {
+        var t = msgCodigo(f);
+        (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(function () { API.toast('Mensagem copiada', 'ok'); }, function () { prompt('Copie:', t); });
+      };
+    }
     $('gSortear').onclick = async function () {
       if (!confirm('Gerar um código novo aleatório para ' + f.filial + '?')) return;
       this.disabled = true;

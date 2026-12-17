@@ -29,18 +29,14 @@
   .barra i { display: block; height: 100%; background: var(--vermelho); }
   tr.clicavel { cursor: pointer; }
   tr.clicavel:hover td { background: #fafafa; }
-  .lista li.igreja { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 8px 12px; }
-  .igreja .nome { min-width: 0; }
-  .igreja .nome b { font-size: 15px; }
-  .igreja .cod { font-size: 20px; font-weight: 800; letter-spacing: .18em; text-align: right; }
-  .igreja .botoes { grid-column: 1 / -1; display: flex; gap: 6px; }
-  .igreja .botoes .btn { flex: 1; }
-  .igreja.inativa { opacity: .55; }
-  @media (min-width: 760px) {
-    .lista li.igreja { grid-template-columns: 1fr auto auto; }
-    .igreja .botoes { grid-column: auto; }
-    .igreja .botoes .btn { flex: none; }
-  }
+  .lista li.igreja { display: flex; align-items: center; gap: 12px; padding: 14px 4px; cursor: pointer; }
+  .lista li.igreja:hover { background: #fafafa; }
+  .igreja .nome { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .igreja .nome b { font-size: 15px; font-weight: 600; }
+  .igreja .cod { font-size: 18px; font-weight: 800; letter-spacing: .14em; white-space: nowrap; }
+  .igreja .seta { color: #b5b5b5; flex: none; }
+  .igreja.inativa .nome b, .igreja.inativa .cod { color: #9a9a9a; }
+  @media (min-width: 760px) { #listaCodigos { columns: 2; column-gap: 32px; } #listaCodigos li { break-inside: avoid; } }
   #cardIgrejas .linha-flex #buscaIgreja { flex: 1; min-width: 140px; }
 </style>
 </head>
@@ -113,7 +109,7 @@
       <div class="linha-flex" style="margin-bottom:6px"><h2 style="margin:0">Igrejas e códigos de acesso</h2><span class="spacer"></span>
         <input id="buscaIgreja" class="input" placeholder="Buscar igreja" style="width:180px;padding:8px 12px;font-size:14px">
         <button class="btn vermelho peq" id="btnNovaIgreja">+ Nova igreja</button></div>
-      <p class="pequeno" style="margin:0 0 6px">Cada igreja entra no PDV com o próprio código de 4 números. Toque em <b>Gerenciar</b> para trocar o código ou desativar a igreja. Um código trocado passa a valer na hora.</p>
+      <p class="pequeno" style="margin:0 0 6px">Toque numa igreja para enviar o código pelo WhatsApp, trocar o código ou desativar.</p>
       <ul class="lista" id="listaCodigos"></ul>
     </div>
 
