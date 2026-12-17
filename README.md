@@ -17,5 +17,5 @@ O servidor é o arquivo `servidor/Code.gs` (Google Apps Script ligado à planilh
 
 ## Mudanças do dia a dia (direto na planilha)
 - Preços: aba **Produtos**. Novo livro: nova linha (Ativo = SIM).
-- Filiais: aba **Filiais** (Ativa = NÃO esconde da lista). Depois use o menu PDV > Atualizar abas Resumo e Diário.
+- Filiais: aba **Filiais** (Ativa = NÃO esconde da lista; coluna Código de acesso = senha da filial no PDV). Filial nova: menu PDV > Gerar códigos das filiais novas. Depois use o menu PDV > Atualizar abas Resumo e Diário.
 - Formas de pagamento, senha do admin e alerta de estoque: aba **Config**.
