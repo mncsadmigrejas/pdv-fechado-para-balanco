@@ -30,7 +30,13 @@
     sel.innerHTML = '<option value="">Escolha a filial…</option>' + cfg.filiais.map(function (f) { return '<option>' + esc(f) + '</option>'; }).join('');
     if (atual) sel.value = atual;
     $('inpNome').value = $('inpNome').value || ls.get('pdv_ultNome', '');
+    preencherCodigo();
   }
+  function codigosSalvos() { return ls.get('pdv_codigos', {}); }
+  function preencherCodigo() { var c = codigosSalvos()[$('selFilial').value]; $('inpCodigo').value = c || ''; }
+  $('selFilial').addEventListener('change', preencherCodigo);
+  function msgErro(e) { return String(e && e.message || e).replace(/^CODIGO:\s*/, ''); }
+  function ehErroCodigo(e) { return /^CODIGO:/.test(String(e && e.message || '')); }
 
   function mostrarEntrada() {
     montarFiliais();
@@ -38,11 +44,22 @@
     $('telaApp').classList.add('oculto');
   }
 
-  $('btnEntrar').onclick = function () {
-    var f = $('selFilial').value, n = $('inpNome').value.trim().replace(/\s+/g, ' ');
+  $('btnEntrar').onclick = async function () {
+    var f = $('selFilial').value, n = $('inpNome').value.trim().replace(/\s+/g, ' '), cod = $('inpCodigo').value.replace(/\s/g, '');
     if (!f) return API.toast('Escolha a filial', 'erro');
     if (n.length < 2) return API.toast('Digite seu nome', 'erro');
-    sessao = { filial: f, vendedor: n, desde: new Date().toISOString() };
+    if (!cod) return API.toast('Digite o código da filial', 'erro');
+    var btn = this; btn.disabled = true; btn.textContent = 'Conferindo…';
+    try {
+      if (API.url()) await API.post({ action: 'loginFilial', filial: f, codigo: cod });
+    } catch (e) {
+      btn.disabled = false; btn.textContent = 'Entrar';
+      if (e.servidor) return API.toast(msgErro(e), 'erro');
+      API.toast('Sem internet: o código será conferido depois', '');
+    }
+    btn.disabled = false; btn.textContent = 'Entrar';
+    var cs = codigosSalvos(); cs[f] = cod; ls.set('pdv_codigos', cs);
+    sessao = { filial: f, vendedor: n, codigo: cod, desde: new Date().toISOString() };
     ls.set('pdv_sessao', sessao); ls.set('pdv_ultFilial', f); ls.set('pdv_ultNome', n);
     abrirApp();
   };
@@ -217,7 +234,7 @@
       hist.push({ id: venda.id, quando: venda.quando, data: API.hojeISO(agora), filial: venda.filial, vendedor: venda.vendedor,
         qtd: itens.reduce(function (a, i) { return a + i.qtd; }, 0), total: total, pagamento: pagamento, cliente: venda.cliente, status: 'OK', sinc: false });
       ls.set('pdv_hist', hist.slice(-500));
-      var fila = ls.get('pdv_fila', []); fila.push({ tipo: 'venda', venda: venda }); ls.set('pdv_fila', fila);
+      var fila = ls.get('pdv_fila', []); fila.push({ tipo: 'venda', venda: venda, codigo: sessao.codigo }); ls.set('pdv_fila', fila);
       if (cfg.saldos && typeof cfg.saldos[sessao.filial] === 'number') { cfg.saldos[sessao.filial] -= hist[hist.length - 1].qtd; ls.set('pdv_config', cfg); }
 
       abrirModal('<div class="recibo"><div class="check"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3"><path d="M5 12l5 5 9-10"/></svg></div>' +
@@ -251,13 +268,16 @@
       while (fila.length) {
         var item = fila[0];
         try {
-          if (item.tipo === 'venda') await API.post({ action: 'venda', venda: item.venda });
-          else if (item.tipo === 'cancelar') await API.post({ action: 'cancelar', id: item.id, por: item.por, motivo: item.motivo });
+          var fil = item.tipo === 'venda' ? item.venda.filial : item.filial;
+          var cod = item.codigo || codigosSalvos()[fil] || (sessao && sessao.filial === fil ? sessao.codigo : '');
+          if (item.tipo === 'venda') await API.post({ action: 'venda', venda: item.venda, codigo: cod });
+          else if (item.tipo === 'cancelar') await API.post({ action: 'cancelar', id: item.id, por: item.por, motivo: item.motivo, filial: fil, codigo: cod });
           marcarSinc(item);
           fila.shift(); ls.set('pdv_fila', fila);
         } catch (e) {
           if (e.servidor && /não encontrada/i.test(e.message) && item.tipo === 'cancelar') { fila.shift(); ls.set('pdv_fila', fila); continue; }
-          if (e.servidor) API.toast('Planilha recusou: ' + e.message, 'erro');
+          if (e.servidor && ehErroCodigo(e)) { sincronizando = false; pedirNovoCodigo(fil, msgErro(e)); return; }
+          if (e.servidor) API.toast('Planilha recusou: ' + msgErro(e), 'erro');
           erroRede = !e.servidor;
           break;
         }
@@ -301,7 +321,7 @@
     renderHoje(resumoLocal(locais), 'neste aparelho');
     if (!API.url()) return;
     try {
-      var r = await API.post({ action: 'resumoFilial', filial: sessao.filial, data: hoje });
+      var r = await API.post({ action: 'resumoFilial', filial: sessao.filial, data: hoje, codigo: sessao.codigo });
       // junta o que ainda não subiu
       var idsServ = {}; r.lista.forEach(function (v) { idsServ[v.id] = 1; });
       var pend = locais.filter(function (h) { return !idsServ[h.id]; });
@@ -311,7 +331,7 @@
       ls.set('pdv_config', cfg);
       r.saldo = cfg.saldos[sessao.filial];
       renderHoje(r, 'todos os caixas da filial');
-    } catch (e) { /* fica com o local */ }
+    } catch (e) { if (ehErroCodigo(e)) pedirNovoCodigo(sessao.filial, msgErro(e)); }
   }
   function horaDe(iso) { var d = new Date(iso); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); }
   function resumoLocal(lista) {
@@ -356,10 +376,37 @@
       h.forEach(function (x) { if (x.id === id) { x.status = 'CANCELADA'; achou = true; } });
       ls.set('pdv_hist', h);
       var fila = ls.get('pdv_fila', []);
-      fila.push({ tipo: 'cancelar', id: id, por: sessao.vendedor, motivo: motivo });
+      fila.push({ tipo: 'cancelar', id: id, por: sessao.vendedor, motivo: motivo, filial: sessao.filial, codigo: sessao.codigo });
       ls.set('pdv_fila', fila);
       fecharModal(); API.toast('Venda cancelada', 'ok');
       sincronizar().then(carregarHoje); carregarHoje();
+    };
+  }
+
+  /* ---------- Código da filial trocado ---------- */
+  function pedirNovoCodigo(filial, motivo) {
+    if (!$('modal').classList.contains('oculto')) {
+      if ($('novoCod')) return;
+      clearTimeout(pedirNovoCodigo._t);
+      pedirNovoCodigo._t = setTimeout(function () { pedirNovoCodigo(filial, motivo); }, 1500);
+      return;
+    }
+    abrirModal('<span class="sobre">' + esc(filial) + '</span><h2 class="titulo" style="font-size:30px;margin:6px 0 10px">Código da filial</h2>' +
+      '<p class="pequeno">' + esc(motivo) + '. Peça o código atual ao administrador. As vendas deste aparelho continuam guardadas e serão enviadas assim que o código for confirmado.</p>' +
+      '<label class="campo"><span>Código</span><input id="novoCod" class="input mono" inputmode="numeric" autocomplete="off" maxlength="12"></label>' +
+      '<div class="grid2"><button class="btn claro" data-fechar>Depois</button><button class="btn vermelho" id="novoCodOk">Confirmar</button></div>');
+    setTimeout(function () { $('novoCod').focus(); }, 80);
+    $('novoCodOk').onclick = async function () {
+      var cod = $('novoCod').value.replace(/\s/g, ''); if (!cod) return;
+      this.disabled = true;
+      try { await API.post({ action: 'loginFilial', filial: filial, codigo: cod }); }
+      catch (e) { this.disabled = false; return API.toast(msgErro(e), 'erro'); }
+      var cs = codigosSalvos(); cs[filial] = cod; ls.set('pdv_codigos', cs);
+      var fila = ls.get('pdv_fila', []);
+      fila.forEach(function (it) { var f = it.tipo === 'venda' ? it.venda.filial : it.filial; if (f === filial) it.codigo = cod; });
+      ls.set('pdv_fila', fila);
+      if (sessao && sessao.filial === filial) { sessao.codigo = cod; ls.set('pdv_sessao', sessao); }
+      fecharModal(); API.toast('Código confirmado', 'ok'); sincronizar();
     };
   }
 
@@ -370,6 +417,6 @@
   $('modal').addEventListener('click', function (e) { if (e.target === $('modal') && !$('btnNova')) fecharModal(); });
 
   /* ---------- Início ---------- */
-  if (sessao && sessao.filial) abrirApp(); else mostrarEntrada();
+  if (sessao && sessao.filial && sessao.codigo) abrirApp(); else mostrarEntrada();
   carregarConfig(false);
 })();

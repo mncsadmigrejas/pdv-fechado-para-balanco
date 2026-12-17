@@ -168,3 +168,4 @@ table.tabela tr.total td { font-weight: 800; border-top: 1.5px solid var(--preto
 .linha-flex { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .spacer { flex: 1; }
 .pequeno { font-size: 13px; color: var(--cinza); }
+body:has(#telaEntrada:not(.oculto)) .toast, body:has(#telaLogin:not(.oculto)) .toast { bottom: calc(env(safe-area-inset-bottom) + 24px); }

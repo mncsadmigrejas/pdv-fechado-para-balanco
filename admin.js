@@ -116,6 +116,8 @@
     sel.value = atual;
     renderVendas();
 
+    renderCodigos();
+
     $('listaMov').innerHTML = d.movimentos.length ? d.movimentos.map(function (m) {
       var sinal = (m.tipo === 'ENTRADA' || m.tipo === 'ENVIO') ? '+' : (m.tipo === 'DEVOLUCAO' ? '−' : (m.qtd > 0 ? '+' : ''));
       return '<li><div class="info"><b>' + esc(NOMES_TIPO[m.tipo] || m.tipo) + ' · ' + esc(m.filial) + '</b><span>' + esc(m.dataHora) + ' · ' + esc(m.responsavel) + (m.obs ? ' · ' + esc(m.obs) : '') + '</span></div>' +
@@ -123,6 +125,40 @@
     }).join('') : '<li class="vazio">Nenhum movimento ainda. Comece com “Entrada no estoque”.</li>';
     document.querySelectorAll('[data-delmov]').forEach(function (b) { b.onclick = function () { excluirMov(b.dataset.delmov); }; });
   }
+
+  function renderCodigos() {
+    var fs = dados.filiais.filter(function (f) { return f.ativa; }).sort(function (a, b) { return a.filial.localeCompare(b.filial); });
+    $('listaCodigos').innerHTML = fs.map(function (f) {
+      return '<li><div class="info"><b>' + esc(f.filial) + '</b></div>' +
+        '<div class="valor mono" style="font-size:18px;letter-spacing:.12em">' + (f.codigo ? esc(f.codigo) : '<span class="tag canc">sem código</span>') + '</div>' +
+        '<button class="btn claro peq" data-copiar="' + esc(f.filial) + '">Copiar</button>' +
+        '<button class="btn claro peq" data-zap="' + esc(f.filial) + '">WhatsApp</button>' +
+        '<button class="btn contorno peq" data-novocod="' + esc(f.filial) + '">Novo código</button></li>';
+    }).join('');
+    function msg(f) {
+      var url = location.href.replace(/admin\.html.*$/, '');
+      return 'PDV do livro Fechado Para Balanço\nFilial: ' + f.filial + '\nCódigo de acesso: ' + f.codigo + '\nApp: ' + url;
+    }
+    function achar(n) { return dados.filiais.filter(function (x) { return x.filial === n; })[0]; }
+    document.querySelectorAll('[data-copiar]').forEach(function (b) { b.onclick = function () {
+      var f = achar(b.dataset.copiar);
+      (navigator.clipboard ? navigator.clipboard.writeText(msg(f)) : Promise.reject()).then(function () { API.toast('Copiado', 'ok'); }, function () { prompt('Copie:', msg(f)); });
+    }; });
+    document.querySelectorAll('[data-zap]').forEach(function (b) { b.onclick = function () {
+      window.open('https://wa.me/?text=' + encodeURIComponent(msg(achar(b.dataset.zap))), '_blank');
+    }; });
+    document.querySelectorAll('[data-novocod]').forEach(function (b) { b.onclick = async function () {
+      var n = b.dataset.novocod;
+      if (!confirm('Gerar um novo código para ' + n + '? O código atual para de funcionar e a filial vai precisar do novo.')) return;
+      b.disabled = true;
+      try { var r = await API.post({ action: 'adminNovoCodigo', pin: sess.pin, filial: n }); API.toast('Novo código de ' + n + ': ' + r.codigo, 'ok'); await carregar(); $('listaCodigos').classList.remove('oculto'); }
+      catch (e) { API.toast(e.message, 'erro'); b.disabled = false; }
+    }; });
+  }
+  $('btnMostrarCod').onclick = function () {
+    var l = $('listaCodigos'); l.classList.toggle('oculto');
+    this.textContent = l.classList.contains('oculto') ? 'Mostrar códigos' : 'Esconder códigos';
+  };
 
   function renderVendas() {
     var f = $('fFilial').value;

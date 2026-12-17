@@ -28,6 +28,7 @@ function onOpen() {
   SpreadsheetApp.getUi().createMenu('PDV')
     .addItem('Preparar / reparar planilha', 'setup')
     .addItem('Atualizar abas Resumo e Diário', 'atualizarResumo')
+    .addItem('Gerar códigos das filiais novas', 'gerarCodigosFaltantes')
     .addToUi();
 }
 
@@ -57,14 +58,16 @@ function doPost(e) {
     lock.waitLock(20000);
     checarChave_(body.chave);
     switch (body.action) {
-      case 'venda': return json_(registrarVenda_(body.venda));
-      case 'cancelar': return json_(cancelarVenda_(body.id, body.por, body.motivo, false));
-      case 'resumoFilial': return json_(resumoFilial_(body.filial, body.data));
+      case 'loginFilial': checarFilial_(body.filial, body.codigo); return json_({ ok: true });
+      case 'venda': checarFilial_(body.venda && body.venda.filial, body.codigo); return json_(registrarVenda_(body.venda));
+      case 'cancelar': checarFilial_(body.filial, body.codigo); return json_(cancelarVenda_(body.id, body.por, body.motivo, false, body.filial));
+      case 'resumoFilial': checarFilial_(body.filial, body.codigo); return json_(resumoFilial_(body.filial, body.data));
       case 'adminLogin': checarPin_(body.pin); return json_({ ok: true });
       case 'adminPainel': checarPin_(body.pin); return json_(painelAdmin_(body.de, body.ate));
       case 'adminMovimento': checarPin_(body.pin); return json_(registrarMovimento_(body.mov));
       case 'adminExcluirMov': checarPin_(body.pin); return json_(excluirMovimento_(body.id));
       case 'adminCancelar': checarPin_(body.pin); return json_(cancelarVenda_(body.id, body.por, body.motivo, true));
+      case 'adminNovoCodigo': checarPin_(body.pin); return json_(novoCodigo_(body.filial));
       default: return json_({ ok: false, erro: 'Ação desconhecida' });
     }
   } catch (err) {
@@ -116,14 +119,15 @@ function registrarVenda_(v) {
   return { ok: true, id: v.id, total: totalVenda };
 }
 
-function cancelarVenda_(id, por, motivo, admin) {
+function cancelarVenda_(id, por, motivo, admin, filial) {
   if (!id) throw new Error('ID não informado');
   var sh = aba_(ABAS.VENDAS);
   if (sh.getLastRow() < 2) throw new Error('Venda não encontrada');
-  var ids = sh.getRange(2, 1, sh.getLastRow() - 1, 1).getValues();
+  var ids = sh.getRange(2, 1, sh.getLastRow() - 1, 4).getValues();
   var n = 0;
   for (var i = 0; i < ids.length; i++) {
     if (String(ids[i][0]) === String(id)) {
+      if (!admin && filial && String(ids[i][3]) !== String(filial)) throw new Error('Esta venda é de outra filial');
       sh.getRange(i + 2, 16, 1, 3).setValues([['CANCELADA', (por || '') + (admin ? ' (admin)' : ''), motivo || '']]);
       n++;
     }
@@ -200,6 +204,7 @@ function painelAdmin_(de, ate) {
   var filiais = lerFiliais_();
   var vendas = lerVendas_();
   var movs = lerMovimentos_();
+  var codigos = mapaCodigos_();
   var nomes = {};
   filiais.forEach(function (f) { nomes[f] = 1; });
   vendas.forEach(function (v) { nomes[v.filial] = 1; });
@@ -207,7 +212,7 @@ function painelAdmin_(de, ate) {
 
   var porFilial = {};
   Object.keys(nomes).forEach(function (f) {
-    porFilial[f] = { filial: f, ativa: filiais.indexOf(f) >= 0, enviados: 0, devolvidos: 0, ajustes: 0,
+    porFilial[f] = { filial: f, codigo: codigos[f] || '', ativa: filiais.indexOf(f) >= 0, enviados: 0, devolvidos: 0, ajustes: 0,
       vendidosTotal: 0, saldo: 0, livros: 0, total: 0, vendas: 0, porPagamento: {}, ultimaVenda: '' };
   });
   var central = { entradas: 0, enviados: 0, devolvidos: 0, ajustes: 0, saldo: 0 };
@@ -346,6 +351,62 @@ function checarChave_(chave) {
   if (esperada && String(chave || '').trim() !== esperada) throw new Error('Chave do app inválida');
 }
 
+/** Código de acesso de cada filial (coluna C da aba Filiais) */
+function mapaCodigos_() {
+  var sh = aba_(ABAS.FILIAIS);
+  var m = {};
+  if (sh.getLastRow() < 2) return m;
+  sh.getRange(2, 1, sh.getLastRow() - 1, 3).getValues().forEach(function (r) {
+    if (String(r[0]).trim()) m[String(r[0]).trim()] = String(r[2]).trim();
+  });
+  return m;
+}
+
+function checarFilial_(filial, codigo) {
+  if (!filial) throw new Error('Filial não informada');
+  var esperado = mapaCodigos_()[String(filial).trim()];
+  if (esperado === undefined) throw new Error('Filial não encontrada');
+  if (!esperado) throw new Error('CODIGO: Esta filial ainda não tem código. Peça ao administrador.');
+  if (String(codigo || '').trim() !== esperado) throw new Error('CODIGO: Código da filial incorreto');
+}
+
+function gerarCodigo_(usados) {
+  var c;
+  do { c = String(Math.floor(100000 + Math.random() * 900000)); } while (usados[c]);
+  usados[c] = 1;
+  return c;
+}
+
+/** Preenche o código das filiais que ainda não têm */
+function gerarCodigosFaltantes() {
+  var sh = aba_(ABAS.FILIAIS);
+  if (String(sh.getRange(1, 3).getValue()) === '') sh.getRange(1, 3).setValue('Código de acesso');
+  estilo_(sh, 3);
+  if (sh.getLastRow() < 2) return;
+  var rng = sh.getRange(2, 1, sh.getLastRow() - 1, 3);
+  var v = rng.getValues();
+  var usados = {};
+  v.forEach(function (r) { if (String(r[2]).trim()) usados[String(r[2]).trim()] = 1; });
+  sh.getRange(2, 3, v.length, 1).setNumberFormat('@');
+  var out = v.map(function (r) { return [String(r[0]).trim() && !String(r[2]).trim() ? gerarCodigo_(usados) : String(r[2]).trim()]; });
+  sh.getRange(2, 3, out.length, 1).setValues(out);
+}
+
+function novoCodigo_(filial) {
+  var sh = aba_(ABAS.FILIAIS);
+  var v = sh.getRange(2, 1, Math.max(sh.getLastRow() - 1, 1), 3).getValues();
+  var usados = {};
+  v.forEach(function (r) { if (String(r[2]).trim()) usados[String(r[2]).trim()] = 1; });
+  for (var i = 0; i < v.length; i++) {
+    if (String(v[i][0]).trim() === String(filial).trim()) {
+      var c = gerarCodigo_(usados);
+      sh.getRange(i + 2, 3).setNumberFormat('@').setValue(c);
+      return { ok: true, filial: filial, codigo: c };
+    }
+  }
+  throw new Error('Filial não encontrada');
+}
+
 function checarPin_(pin) {
   var c = lerConfig_();
   var esperado = String(c['Senha do administrador'] || '').trim();
@@ -360,7 +421,7 @@ function setup() {
   cabecalho_(aba_(ABAS.VENDAS), CAB_VENDAS);
   cabecalho_(aba_(ABAS.MOV), CAB_MOV);
   cabecalho_(aba_(ABAS.PRODUTOS), ['Código', 'Produto', 'Autor', 'Preço 1 un. (R$)', 'Preço 2 un. (R$ por livro)', 'Preço 3+ un. (R$ por livro)', 'Ativo']);
-  cabecalho_(aba_(ABAS.FILIAIS), ['Filial', 'Ativa']);
+  cabecalho_(aba_(ABAS.FILIAIS), ['Filial', 'Ativa', 'Código de acesso']);
   cabecalho_(aba_(ABAS.CONFIG), ['Configuração', 'Valor']);
   var p = aba_(ABAS.PRODUTOS);
   if (p.getLastRow() < 2) p.appendRow(['FPB', 'Fechado Para Balanço', 'Pr. Ricardo Carvalho', 69.90, 65.00, 60.00, 'SIM']);
@@ -371,6 +432,7 @@ function setup() {
   if (!('Formas de pagamento' in cfg)) c.appendRow(['Formas de pagamento', 'Pix, Dinheiro, Cartão de débito, Cartão de crédito']);
   if (!('Alerta de estoque baixo (livros)' in cfg)) c.appendRow(['Alerta de estoque baixo (livros)', 5]);
   formatos_();
+  gerarCodigosFaltantes();
   atualizarResumo();
 }
 
