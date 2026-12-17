@@ -1,0 +1,248 @@
+/* Admin — Fechado Para Balanço */
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var brl = API.brl, esc = API.esc;
+  var PAD = window.PDV_CONFIG.padrao;
+  var sess = JSON.parse(localStorage.getItem('adm_sessao') || 'null');
+  var dados = null;
+  var periodo = 'tudo';
+  var NOMES_TIPO = { ENTRADA: 'Entrada no estoque', ENVIO: 'Envio para filial', DEVOLUCAO: 'Devolução da filial', AJUSTE_FILIAL: 'Ajuste na filial', AJUSTE_CENTRAL: 'Ajuste no estoque central' };
+
+  if (window.PDV_CONFIG.PLANILHA_URL) $('lnkPlanilha').href = window.PDV_CONFIG.PLANILHA_URL; else $('lnkPlanilha').classList.add('oculto');
+
+  /* ---------- Login ---------- */
+  function telaLogin() { $('telaLogin').classList.remove('oculto'); $('telaAdmin').classList.add('oculto'); $('inpNome').value = localStorage.getItem('adm_nome') || ''; }
+  function telaAdmin() { $('telaLogin').classList.add('oculto'); $('telaAdmin').classList.remove('oculto'); $('lblQuem').textContent = sess.nome; carregar(); }
+
+  $('btnLogin').onclick = async function () {
+    var nome = $('inpNome').value.trim(), pin = $('inpPin').value.trim();
+    if (nome.length < 2) return API.toast('Digite seu nome', 'erro');
+    if (!pin) return API.toast('Digite a senha', 'erro');
+    if (!API.url()) return API.toast('Configure o servidor primeiro', 'erro');
+    this.disabled = true;
+    try {
+      await API.post({ action: 'adminLogin', pin: pin });
+      sess = { nome: nome, pin: pin };
+      localStorage.setItem('adm_sessao', JSON.stringify(sess)); localStorage.setItem('adm_nome', nome);
+      $('inpPin').value = '';
+      telaAdmin();
+    } catch (e) { API.toast(e.message === 'SEM_SERVIDOR' ? 'Configure o servidor' : e.message, 'erro'); }
+    this.disabled = false;
+  };
+  $('inpPin').addEventListener('keydown', function (e) { if (e.key === 'Enter') $('btnLogin').click(); });
+  $('btnSair').onclick = function () { sess = null; localStorage.removeItem('adm_sessao'); telaLogin(); };
+
+  $('btnServidor').onclick = function () {
+    abrirModal('<h2 class="titulo" style="font-size:30px;margin-bottom:14px">Servidor</h2>' +
+      '<label class="campo"><span>Endereço do App da Web (/exec)</span><input id="cfgUrl" class="input" value="' + esc(API.url()) + '"></label>' +
+      '<label class="campo"><span>Chave do app</span><input id="cfgChave" class="input" value="' + esc(API.chave()) + '"></label>' +
+      '<div class="grid2"><button class="btn claro" data-fechar>Cancelar</button><button class="btn vermelho" id="cfgSalvar">Salvar</button></div>');
+    $('cfgSalvar').onclick = function () { API.configurar($('cfgUrl').value, $('cfgChave').value); fecharModal(); API.toast('Salvo', 'ok'); };
+  };
+
+  /* ---------- Período ---------- */
+  function intervalo() {
+    var hoje = new Date(), iso = API.hojeISO;
+    if (periodo === 'hoje') return [iso(hoje), iso(hoje)];
+    if (periodo === '7') { var d = new Date(); d.setDate(d.getDate() - 6); return [iso(d), iso(hoje)]; }
+    if (periodo === 'mes') return [iso(new Date(hoje.getFullYear(), hoje.getMonth(), 1)), iso(hoje)];
+    if (periodo === 'custom') return [$('dDe').value, $('dAte').value];
+    return ['', ''];
+  }
+  document.querySelectorAll('#periodo button').forEach(function (b) {
+    b.onclick = function () { periodo = b.dataset.p; marcarPeriodo(); var r = intervalo(); $('dDe').value = r[0]; $('dAte').value = r[1]; carregar(); };
+  });
+  ['dDe', 'dAte'].forEach(function (id) { $(id).onchange = function () { periodo = 'custom'; marcarPeriodo(); carregar(); }; });
+  function marcarPeriodo() { document.querySelectorAll('#periodo button').forEach(function (b) { b.classList.toggle('on', b.dataset.p === periodo); }); }
+
+  /* ---------- Dados ---------- */
+  async function carregar() {
+    var r = intervalo();
+    try {
+      dados = await API.post({ action: 'adminPainel', pin: sess.pin, de: r[0], ate: r[1] });
+      $('avisoErro').classList.add('oculto');
+      render();
+    } catch (e) {
+      if (/senha/i.test(e.message)) { API.toast(e.message, 'erro'); $('btnSair').click(); return; }
+      $('avisoErro').classList.remove('oculto');
+      $('avisoErro').textContent = e.message === 'SEM_SERVIDOR' ? 'Servidor não configurado.' : 'Não foi possível carregar: ' + e.message;
+    }
+  }
+
+  function render() {
+    var d = dados, t = d.totais;
+    $('kTotal').textContent = brl(t.total);
+    $('kVendas').textContent = t.vendas + (t.vendas === 1 ? ' venda' : ' vendas');
+    $('kLivros').textContent = t.livros;
+    $('kTicket').textContent = t.vendas ? 'média ' + (t.livros / t.vendas).toFixed(1).replace('.', ',') + ' livro(s) por venda' : '';
+    $('kCentral').textContent = d.central.saldo;
+    $('kCentral').className = 'mono' + (d.central.saldo < 0 ? ' vermelho' : '');
+    $('kCentralSub').textContent = d.central.entradas + ' entraram · ' + (d.central.enviados - d.central.devolvidos) + ' nas filiais';
+    $('kFiliais').textContent = d.emFiliais;
+
+    var pags = (d.config.pagamentos || PAD.pagamentos).slice();
+    Object.keys(t.porPagamento).forEach(function (p) { if (pags.indexOf(p) < 0) pags.push(p); });
+    var alerta = d.config.alertaEstoque || 5;
+
+    var cab = '<thead><tr><th>Filial</th><th class="num">Enviados</th><th class="num">Vendidos</th><th class="num">Saldo</th>' +
+      '<th class="num">Livros no período</th><th class="num">Faturamento</th>' + pags.map(function (p) { return '<th class="num">' + esc(p) + '</th>'; }).join('') +
+      '<th>Última venda</th><th></th></tr></thead>';
+    var max = Math.max.apply(null, d.filiais.map(function (f) { return f.total; }).concat([1]));
+    var tot = { env: 0, vend: 0, saldo: 0, livros: 0, total: 0 };
+    var linhas = d.filiais.map(function (f) {
+      tot.env += f.enviados - f.devolvidos + f.ajustes; tot.vend += f.vendidosTotal; tot.saldo += f.saldo; tot.livros += f.livros; tot.total += f.total;
+      var baixo = (f.enviados > 0 || f.vendidosTotal > 0) && f.saldo <= alerta;
+      return '<tr class="clicavel" data-filial="' + esc(f.filial) + '"><td><b>' + esc(f.filial) + '</b>' + (f.ativa ? '' : ' <span class="tag">inativa</span>') + '</td>' +
+        '<td class="num">' + (f.enviados - f.devolvidos + f.ajustes) + '</td><td class="num">' + f.vendidosTotal + '</td>' +
+        '<td class="num ' + (baixo ? 'saldo-baixo' : '') + '">' + f.saldo + '</td>' +
+        '<td class="num">' + f.livros + '</td><td class="num"><div style="display:flex;align-items:center;gap:8px;justify-content:flex-end"><div class="barra"><i style="width:' + Math.round(f.total / max * 100) + '%"></i></div>' + brl(f.total) + '</div></td>' +
+        pags.map(function (p) { return '<td class="num">' + (f.porPagamento[p] ? brl(f.porPagamento[p]) : '—') + '</td>'; }).join('') +
+        '<td>' + (f.ultimaVenda ? f.ultimaVenda.split('-').reverse().join('/') : '—') + '</td>' +
+        '<td><button class="btn claro peq" data-enviar="' + esc(f.filial) + '">Enviar</button></td></tr>';
+    }).join('');
+    var rodape = '<tr class="total"><td>Total</td><td class="num">' + tot.env + '</td><td class="num">' + tot.vend + '</td><td class="num">' + tot.saldo + '</td><td class="num">' + tot.livros + '</td><td class="num">' + brl(tot.total) + '</td>' +
+      pags.map(function (p) { return '<td class="num">' + brl(t.porPagamento[p] || 0) + '</td>'; }).join('') + '<td></td><td></td></tr>';
+    $('tabFiliais').innerHTML = cab + '<tbody>' + linhas + rodape + '</tbody>';
+    document.querySelectorAll('[data-enviar]').forEach(function (b) { b.onclick = function (e) { e.stopPropagation(); formMov('ENVIO', b.dataset.enviar); }; });
+    document.querySelectorAll('tr[data-filial]').forEach(function (tr) { tr.onclick = function () { $('fFilial').value = tr.dataset.filial; renderVendas(); $('listaVendas').scrollIntoView({ behavior: 'smooth', block: 'start' }); }; });
+
+    $('listaPag').innerHTML = pags.map(function (p) {
+      var v = t.porPagamento[p] || 0, pct = t.total ? Math.round(v / t.total * 100) : 0;
+      return '<li><div class="info"><b>' + esc(p) + '</b><div class="barra" style="margin-top:6px"><i style="width:' + pct + '%"></i></div></div><span class="pequeno">' + pct + '%</span><div class="valor mono">' + brl(v) + '</div></li>';
+    }).join('');
+
+    var sel = $('fFilial'), atual = sel.value;
+    sel.innerHTML = '<option value="">Todas as filiais</option>' + d.filiais.map(function (f) { return '<option>' + esc(f.filial) + '</option>'; }).join('');
+    sel.value = atual;
+    renderVendas();
+
+    $('listaMov').innerHTML = d.movimentos.length ? d.movimentos.map(function (m) {
+      var sinal = (m.tipo === 'ENTRADA' || m.tipo === 'ENVIO') ? '+' : (m.tipo === 'DEVOLUCAO' ? '−' : (m.qtd > 0 ? '+' : ''));
+      return '<li><div class="info"><b>' + esc(NOMES_TIPO[m.tipo] || m.tipo) + ' · ' + esc(m.filial) + '</b><span>' + esc(m.dataHora) + ' · ' + esc(m.responsavel) + (m.obs ? ' · ' + esc(m.obs) : '') + '</span></div>' +
+        '<div class="valor mono">' + sinal + Math.abs(m.qtd) + '</div><button class="btn claro peq" data-delmov="' + esc(m.id) + '" aria-label="Excluir">✕</button></li>';
+    }).join('') : '<li class="vazio">Nenhum movimento ainda. Comece com “Entrada no estoque”.</li>';
+    document.querySelectorAll('[data-delmov]').forEach(function (b) { b.onclick = function () { excluirMov(b.dataset.delmov); }; });
+  }
+
+  function renderVendas() {
+    var f = $('fFilial').value;
+    var vs = dados.vendas.filter(function (v) { return !f || v.filial === f; });
+    // agrupa linhas da mesma venda
+    var g = {}, ordem = [];
+    vs.forEach(function (v) { if (!g[v.id]) { g[v.id] = Object.assign({}, v, { qtd: 0, total: 0 }); ordem.push(v.id); } g[v.id].qtd += v.qtd; g[v.id].total += v.total; });
+    $('listaVendas').innerHTML = ordem.length ? ordem.slice(0, 120).map(function (id) {
+      var v = g[id], canc = v.status === 'CANCELADA';
+      return '<li><div class="info' + (canc ? ' riscado' : '') + '"><b>' + v.qtd + (v.qtd === 1 ? ' livro' : ' livros') + ' · ' + esc(v.pagamento) + '</b><span>' + esc(v.dataHora) + ' · ' + esc(v.filial) + ' · ' + esc(v.vendedor) + (v.cliente ? ' · ' + esc(v.cliente) : '') + '</span></div>' +
+        (canc ? '<span class="tag canc">Cancelada</span>' : '') + '<div class="valor mono' + (canc ? ' riscado' : '') + '">' + brl(v.total) + '</div>' +
+        (canc ? '' : '<button class="btn claro peq" data-canc="' + esc(id) + '" aria-label="Cancelar">✕</button>') + '</li>';
+    }).join('') : '<li class="vazio">Nenhuma venda no período.</li>';
+    document.querySelectorAll('[data-canc]').forEach(function (b) { b.onclick = function () { cancelar(b.dataset.canc); }; });
+  }
+  $('fFilial').onchange = renderVendas;
+
+  /* ---------- Movimentos ---------- */
+  document.querySelectorAll('[data-acao]').forEach(function (b) { b.onclick = function () { formMov(b.dataset.acao); }; });
+
+  function formMov(tipo, filial) {
+    var filiais = dados ? dados.filiais.filter(function (f) { return f.ativa; }).map(function (f) { return f.filial; }) : PAD.filiais;
+    var prods = (dados && dados.config.produtos) || PAD.produtos;
+    var tipos = [
+      ['ENTRADA', 'Entrada no estoque', 'Livros que chegaram da gráfica'],
+      ['ENVIO', 'Enviar para filial', 'Sai do estoque central'],
+      ['DEVOLUCAO', 'Devolução da filial', 'Volta para o estoque central'],
+      ['AJUSTE_FILIAL', 'Ajuste na filial', 'Corrigir contagem (+ ou −)'],
+      ['AJUSTE_CENTRAL', 'Ajuste no central', 'Perda, avaria, cortesia (+ ou −)']
+    ];
+    abrirModal('<span class="sobre">Estoque</span><h2 class="titulo" style="font-size:32px;margin:6px 0 14px">Movimentar livros</h2>' +
+      '<div class="tipo-btns">' + tipos.map(function (t) { return '<button data-tipo="' + t[0] + '"><span>' + t[1] + '</span><small>' + t[2] + '</small></button>'; }).join('') + '</div>' +
+      '<label class="campo" id="campoFilial"><span>Filial</span><select id="mFilial" class="input"><option value="">Escolha…</option>' + filiais.map(function (f) { return '<option>' + esc(f) + '</option>'; }).join('') + '</select></label>' +
+      (prods.length > 1 ? '<label class="campo"><span>Produto</span><select id="mProd" class="input">' + prods.map(function (p) { return '<option value="' + esc(p.codigo) + '">' + esc(p.nome) + '</option>'; }).join('') + '</select></label>' : '') +
+      '<label class="campo"><span id="lblQtd">Quantidade de livros</span><input id="mQtd" class="input mono" inputmode="numeric" placeholder="0"></label>' +
+      '<p class="pequeno" id="mDica" style="margin-top:-6px"></p>' +
+      '<label class="campo"><span>Observação (opcional)</span><input id="mObs" class="input" maxlength="140" placeholder="Ex.: nota fiscal 123, levado por João"></label>' +
+      '<div class="grid2"><button class="btn claro" data-fechar>Cancelar</button><button class="btn vermelho" id="mSalvar">Registrar</button></div>');
+    var tipoSel = tipo;
+    function marcar() {
+      document.querySelectorAll('[data-tipo]').forEach(function (b) { b.classList.toggle('sel', b.dataset.tipo === tipoSel); });
+      var semFilial = tipoSel === 'ENTRADA' || tipoSel === 'AJUSTE_CENTRAL';
+      $('campoFilial').classList.toggle('oculto', semFilial);
+      var ajuste = tipoSel.indexOf('AJUSTE') === 0;
+      $('lblQtd').textContent = ajuste ? 'Quantidade (use − para retirar, ex.: -2)' : 'Quantidade de livros';
+      dica();
+    }
+    function dica() {
+      var q = parseInt($('mQtd').value, 10) || 0, f = $('mFilial').value, txt = '';
+      if (dados) {
+        var c = dados.central.saldo, fil = dados.filiais.filter(function (x) { return x.filial === f; })[0];
+        if (tipoSel === 'ENVIO') txt = 'Estoque central: ' + c + ' → ' + (c - q) + (fil ? ' · ' + f + ': ' + fil.saldo + ' → ' + (fil.saldo + q) : '');
+        if (tipoSel === 'ENTRADA') txt = 'Estoque central: ' + c + ' → ' + (c + q);
+        if (tipoSel === 'DEVOLUCAO') txt = 'Estoque central: ' + c + ' → ' + (c + q) + (fil ? ' · ' + f + ': ' + fil.saldo + ' → ' + (fil.saldo - q) : '');
+        if (tipoSel === 'AJUSTE_FILIAL' && fil) txt = f + ': ' + fil.saldo + ' → ' + (fil.saldo + q);
+        if (tipoSel === 'AJUSTE_CENTRAL') txt = 'Estoque central: ' + c + ' → ' + (c + q);
+        if (tipoSel === 'ENVIO' && q > c) txt += ' (o estoque central ficará negativo)';
+      }
+      $('mDica').textContent = txt;
+    }
+    document.querySelectorAll('[data-tipo]').forEach(function (b) { b.onclick = function () { tipoSel = b.dataset.tipo; marcar(); }; });
+    $('mQtd').oninput = dica; $('mFilial').onchange = dica;
+    if (filial) $('mFilial').value = filial;
+    marcar();
+    setTimeout(function () { $('mQtd').focus(); }, 80);
+
+    $('mSalvar').onclick = async function () {
+      var q = parseInt(String($('mQtd').value).replace(/[^\d-]/g, ''), 10);
+      if (!q) return API.toast('Informe a quantidade', 'erro');
+      var precisaFilial = !(tipoSel === 'ENTRADA' || tipoSel === 'AJUSTE_CENTRAL');
+      if (precisaFilial && !$('mFilial').value) return API.toast('Escolha a filial', 'erro');
+      if (q < 0 && tipoSel.indexOf('AJUSTE') !== 0) return API.toast('Use um número positivo', 'erro');
+      this.disabled = true;
+      try {
+        await API.post({ action: 'adminMovimento', pin: sess.pin, mov: { tipo: tipoSel, filial: $('mFilial').value, qtd: q, codigo: $('mProd') ? $('mProd').value : (prods[0] && prods[0].codigo), responsavel: sess.nome, obs: $('mObs').value.trim() } });
+        fecharModal(); API.toast('Registrado', 'ok'); carregar();
+      } catch (e) { API.toast(e.message, 'erro'); this.disabled = false; }
+    };
+  }
+
+  async function excluirMov(id) {
+    if (!confirm('Excluir este movimento? O saldo será recalculado.')) return;
+    try { await API.post({ action: 'adminExcluirMov', pin: sess.pin, id: id }); API.toast('Movimento excluído', 'ok'); carregar(); }
+    catch (e) { API.toast(e.message, 'erro'); }
+  }
+
+  function cancelar(id) {
+    abrirModal('<h2 class="titulo" style="font-size:30px;margin-bottom:10px">Cancelar venda?</h2><p class="pequeno">Fica na planilha marcada como cancelada e sai dos totais.</p>' +
+      '<label class="campo"><span>Motivo</span><input id="cMotivo" class="input" maxlength="120"></label>' +
+      '<div class="grid2"><button class="btn claro" data-fechar>Voltar</button><button class="btn vermelho" id="cOk">Cancelar venda</button></div>');
+    $('cOk').onclick = async function () {
+      var m = $('cMotivo').value.trim(); if (!m) return API.toast('Informe o motivo', 'erro');
+      this.disabled = true;
+      try { await API.post({ action: 'adminCancelar', pin: sess.pin, id: id, por: sess.nome, motivo: m }); fecharModal(); API.toast('Venda cancelada', 'ok'); carregar(); }
+      catch (e) { API.toast(e.message, 'erro'); this.disabled = false; }
+    };
+  }
+
+  /* ---------- CSV ---------- */
+  $('btnCsv').onclick = function () {
+    if (!dados) return;
+    var pags = dados.config.pagamentos || [];
+    var linhas = [['Filial', 'Enviados', 'Vendidos', 'Saldo', 'Livros no período', 'Faturamento no período'].concat(pags)];
+    dados.filiais.forEach(function (f) {
+      linhas.push([f.filial, f.enviados - f.devolvidos + f.ajustes, f.vendidosTotal, f.saldo, f.livros, f.total.toFixed(2).replace('.', ',')]
+        .concat(pags.map(function (p) { return (f.porPagamento[p] || 0).toFixed(2).replace('.', ','); })));
+    });
+    var csv = '\ufeff' + linhas.map(function (l) { return l.map(function (c) { return '"' + String(c).replace(/"/g, '""') + '"'; }).join(';'); }).join('\n');
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+    var r = intervalo(); a.download = 'filiais-' + (r[0] || 'inicio') + '_' + (r[1] || API.hojeISO()) + '.csv';
+    a.click();
+  };
+
+  /* ---------- Modal ---------- */
+  function abrirModal(html) { $('modalConteudo').innerHTML = html; $('modal').classList.remove('oculto');
+    $('modalConteudo').querySelectorAll('[data-fechar]').forEach(function (b) { b.onclick = fecharModal; }); }
+  function fecharModal() { $('modal').classList.add('oculto'); }
+  $('modal').addEventListener('click', function (e) { if (e.target === $('modal')) fecharModal(); });
+
+  if (sess && sess.pin) telaAdmin(); else telaLogin();
+  setInterval(function () { if (sess && !document.hidden && $('modal').classList.contains('oculto')) carregar(); }, 60000);
+})();

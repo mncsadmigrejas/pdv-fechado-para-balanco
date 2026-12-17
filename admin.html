@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Admin · Fechado Para Balanço</title>
+<meta name="theme-color" content="#ffffff">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Admin Livro">
+<link rel="manifest" href="manifest-admin.json">
+<link rel="icon" href="icons/favicon.png">
+<link rel="apple-touch-icon" href="icons/admin-apple.png">
+<link rel="stylesheet" href="style.css">
+<style>
+  .acoes { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-bottom: 14px; }
+  .acoes .btn { padding: 15px 10px; }
+  .periodo { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+  .periodo button { border: 1.5px solid #d9d9d9; background: #fff; border-radius: 999px; padding: 7px 13px; font-weight: 600; font-size: 14px; }
+  .periodo button.on { background: var(--preto); color: #fff; border-color: var(--preto); }
+  .periodo input { border: 1.5px solid #d9d9d9; border-radius: 10px; padding: 6px 8px; font-size: 14px; }
+  .cabeca { display: flex; align-items: end; gap: 14px; flex-wrap: wrap; margin: 6px 0 16px; }
+  .cabeca .titulo { font-size: 40px; }
+  .tipo-btns { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-bottom: 14px; }
+  .tipo-btns button { border: 1.5px solid #d9d9d9; background: #fff; border-radius: 12px; padding: 12px 8px; font-weight: 700; font-size: 14px; text-align: left; }
+  .tipo-btns button small { display: block; font-weight: 500; color: var(--cinza); font-size: 12px; margin-top: 2px; }
+  .tipo-btns button.sel { border-color: var(--vermelho); background: #fff5f5; }
+  .barra { height: 6px; background: #eee; border-radius: 4px; overflow: hidden; min-width: 60px; }
+  .barra i { display: block; height: 100%; background: var(--vermelho); }
+  tr.clicavel { cursor: pointer; }
+  tr.clicavel:hover td { background: #fafafa; }
+</style>
+</head>
+<body>
+
+<section id="telaLogin" class="entrada oculto">
+  <div class="box">
+    <div class="hero">
+      <img src="mockup.jpg" alt="">
+      <span class="sobre">Administração</span>
+      <h1 class="titulo">Fechado para<br>balanço</h1>
+      <div class="sobre autor">Estoque · Filiais · Vendas</div>
+    </div>
+    <div class="card">
+      <label class="campo"><span>Seu nome</span><input id="inpNome" class="input" autocomplete="name" maxlength="60"></label>
+      <label class="campo"><span>Senha do administrador</span><input id="inpPin" class="input mono" type="password" inputmode="numeric" autocomplete="current-password"></label>
+      <button class="btn vermelho bloco" id="btnLogin">Entrar</button>
+    </div>
+    <p class="pequeno" style="text-align:center">A senha fica na aba <b>Config</b> da planilha.<br><button class="link" id="btnServidor" type="button">Configurar servidor</button></p>
+  </div>
+</section>
+
+<section id="telaAdmin" class="oculto">
+  <header class="topo">
+    <div class="marca">Admin</div>
+    <div class="quem"><b>Fechado Para Balanço</b><span id="lblQuem"></span></div>
+    <a class="btn claro peq" id="lnkPlanilha" target="_blank" rel="noopener" style="text-decoration:none">Planilha</a>
+    <button class="btn claro peq" id="btnSair">Sair</button>
+  </header>
+
+  <main class="wrap largo">
+    <div class="cabeca">
+      <div><span class="sobre">Painel</span><h1 class="titulo">Estoque e vendas</h1></div>
+      <span class="spacer"></span>
+      <div class="periodo" id="periodo">
+        <button data-p="hoje">Hoje</button><button data-p="7">7 dias</button><button data-p="mes">Este mês</button><button data-p="tudo" class="on">Tudo</button>
+        <input type="date" id="dDe" aria-label="De"><input type="date" id="dAte" aria-label="Até">
+      </div>
+    </div>
+
+    <div id="avisoErro" class="aviso vermelho oculto"></div>
+
+    <div class="kpis" style="margin-bottom:14px">
+      <div class="kpi"><small>Faturamento</small><b class="vermelho mono" id="kTotal">—</b><span id="kVendas"></span></div>
+      <div class="kpi"><small>Livros vendidos</small><b class="mono" id="kLivros">—</b><span id="kTicket"></span></div>
+      <div class="kpi"><small>Estoque central</small><b class="mono" id="kCentral">—</b><span id="kCentralSub"></span></div>
+      <div class="kpi"><small>Livros nas filiais</small><b class="mono" id="kFiliais">—</b><span>enviados − vendidos</span></div>
+    </div>
+
+    <div class="acoes">
+      <button class="btn" data-acao="ENTRADA">+ Entrada no estoque</button>
+      <button class="btn vermelho" data-acao="ENVIO">Enviar para filial</button>
+      <button class="btn contorno" data-acao="DEVOLUCAO">Devolução da filial</button>
+      <button class="btn contorno" data-acao="AJUSTE_FILIAL">Ajuste de contagem</button>
+    </div>
+
+    <div class="card">
+      <div class="linha-flex" style="margin-bottom:8px"><h2 style="margin:0">Filiais</h2><span class="spacer"></span>
+        <span class="pequeno">Toque numa filial para ver as vendas dela</span>
+        <button class="btn claro peq" id="btnCsv">Baixar CSV</button></div>
+      <div class="tabela-wrap"><table class="tabela" id="tabFiliais"></table></div>
+    </div>
+
+    <div class="card">
+      <h2>Por forma de pagamento</h2>
+      <ul class="lista" id="listaPag"></ul>
+    </div>
+
+    <div class="grid-2col" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:14px">
+      <div class="card">
+        <div class="linha-flex" style="margin-bottom:4px"><h2 style="margin:0">Vendas</h2><span class="spacer"></span>
+          <select id="fFilial" class="input" style="width:auto;padding:7px 10px;font-size:14px"><option value="">Todas as filiais</option></select></div>
+        <ul class="lista" id="listaVendas"></ul>
+      </div>
+      <div class="card">
+        <h2>Movimentos de estoque</h2>
+        <ul class="lista" id="listaMov"></ul>
+      </div>
+    </div>
+  </main>
+</section>
+
+<div class="modal oculto" id="modal"><div class="folha" id="modalConteudo"></div></div>
+
+<script src="config.js"></script>
+<script src="api.js"></script>
+<script src="admin.js"></script>
+</body>
+</html>

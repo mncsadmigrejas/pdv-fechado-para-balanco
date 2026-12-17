@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>PDV · Fechado Para Balanço</title>
+<meta name="theme-color" content="#ffffff">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="PDV Livro">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icons/favicon.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<!-- ENTRADA -->
+<section id="telaEntrada" class="entrada oculto">
+  <div class="box">
+    <div class="hero">
+      <img src="mockup.jpg" alt="Livro Fechado Para Balanço">
+      <span class="sobre">Ponto de venda</span>
+      <h1 class="titulo">Fechado para<br>balanço</h1>
+      <div class="sobre autor">Pr. Ricardo Carvalho</div>
+    </div>
+    <div class="card">
+      <label class="campo"><span>Filial</span>
+        <select id="selFilial" class="input"><option value="">Escolha a filial…</option></select>
+      </label>
+      <label class="campo"><span>Seu nome</span>
+        <input id="inpNome" class="input" autocomplete="name" placeholder="Quem está no caixa?" maxlength="60">
+      </label>
+      <button id="btnEntrar" class="btn vermelho bloco">Entrar</button>
+    </div>
+    <p class="pequeno" style="text-align:center">Sem cadastro: o nome fica registrado em cada venda.<br>
+      <button class="link" id="btnServidor" type="button">Configurar servidor</button></p>
+  </div>
+</section>
+
+<!-- APP -->
+<section id="telaApp" class="oculto">
+  <header class="topo">
+    <div class="marca">PDV</div>
+    <div class="quem"><b id="lblFilial"></b><span id="lblNome"></span></div>
+    <button class="status-sinc" id="lblSinc" type="button" title="Sincronizar agora">…</button>
+    <button class="btn claro peq" id="btnSair" type="button">Trocar</button>
+  </header>
+
+  <main class="wrap">
+    <div class="abas">
+      <button class="on" data-aba="venda">Nova venda</button>
+      <button data-aba="hoje">Vendas de hoje</button>
+    </div>
+
+    <!-- ABA VENDA -->
+    <div id="abaVenda">
+      <div id="avisoServidor" class="aviso cinza oculto"></div>
+      <div id="avisoEstoque" class="aviso amarelo oculto"></div>
+      <div id="produtos"></div>
+
+      <div class="card">
+        <h2>Forma de pagamento</h2>
+        <div class="pagamentos" id="pagamentos"></div>
+        <div class="troco oculto" id="boxTroco">
+          <label class="campo" style="margin:0"><span>Valor recebido (opcional)</span>
+            <input id="inpRecebido" class="input mono" inputmode="decimal" placeholder="0,00">
+          </label>
+          <div class="notas" id="notas"></div>
+          <div class="linha"><span>Troco</span><span id="lblTroco" class="mono">—</span></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <details class="extra" id="detCliente">
+          <summary>+ Dados do cliente (opcional)</summary>
+          <label class="campo"><span>Nome do cliente</span><input id="inpCliente" class="input" maxlength="80" autocomplete="off"></label>
+          <label class="campo" style="margin:0"><span>WhatsApp</span><input id="inpTel" class="input" inputmode="tel" maxlength="20" autocomplete="off" placeholder="(21) 9…"></label>
+        </details>
+      </div>
+    </div>
+
+    <!-- ABA HOJE -->
+    <div id="abaHoje" class="oculto">
+      <div class="kpis" style="margin-bottom:14px">
+        <div class="kpi"><small>Faturamento</small><b class="vermelho mono" id="kTotal">—</b><span id="kFonte"></span></div>
+        <div class="kpi"><small>Livros vendidos</small><b class="mono" id="kLivros">—</b><span id="kVendas"></span></div>
+        <div class="kpi"><small>Livros na filial</small><b class="mono" id="kSaldo">—</b><span>enviados − vendidos</span></div>
+      </div>
+      <div class="card">
+        <h2>Por forma de pagamento</h2>
+        <ul class="lista" id="listaPag"></ul>
+      </div>
+      <div class="card">
+        <div class="linha-flex" style="margin-bottom:4px"><h2 style="margin:0">Vendas</h2><span class="spacer"></span><button class="btn claro peq" id="btnAtualizar">Atualizar</button></div>
+        <ul class="lista" id="listaVendas"></ul>
+      </div>
+    </div>
+  </main>
+
+  <div class="rodape" id="rodape">
+    <div class="in">
+      <div class="total"><small>Total</small><b class="mono" id="lblTotal">R$ 0,00</b><span class="eco" id="lblEco"></span></div>
+      <button class="btn vermelho" id="btnFinalizar">Finalizar venda</button>
+    </div>
+  </div>
+</section>
+
+<div class="modal oculto" id="modal"><div class="folha" id="modalConteudo"></div></div>
+
+<script src="config.js"></script>
+<script src="api.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

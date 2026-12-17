@@ -1,0 +1,375 @@
+/* PDV — Fechado Para Balanço */
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var brl = API.brl, esc = API.esc;
+  var PAD = window.PDV_CONFIG.padrao;
+
+  var ls = {
+    get: function (k, d) { try { var v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } },
+    set: function (k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
+  };
+
+  var cfg = ls.get('pdv_config', null) || { filiais: PAD.filiais, produtos: PAD.produtos, pagamentos: PAD.pagamentos, alertaEstoque: PAD.alertaEstoque, saldos: {} };
+  var sessao = ls.get('pdv_sessao', null);
+  var carrinho = {};
+  var pagamento = '';
+  var sincronizando = false;
+  var dispositivo = ls.get('pdv_disp', null);
+  if (!dispositivo) { dispositivo = 'D' + Math.random().toString(36).slice(2, 7).toUpperCase(); ls.set('pdv_disp', dispositivo); }
+
+  var ICONES = {
+    'pix': '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2.6 8.3 6.3c.9 0 1.7.3 2.3 1L12 8.6l1.4-1.4c.6-.6 1.5-1 2.3-1L12 2.6zm-6.9 5.2L2.6 10.3a2.4 2.4 0 0 0 0 3.4l2.5 2.5h2.1c.5 0 .9-.2 1.3-.5l1.9-1.9c.9-.9 2.3-.9 3.2 0l1.9 1.9c.3.3.8.5 1.3.5h1.1l2.5-2.5a2.4 2.4 0 0 0 0-3.4l-2.5-2.5h-1.1c-.5 0-.9.2-1.3.5l-1.9 1.9c-.9.9-2.3.9-3.2 0L8.5 8.3c-.3-.3-.8-.5-1.3-.5H5.1zM12 15.4l-1.4 1.4c-.6.6-1.5 1-2.3 1l3.7 3.7 3.7-3.7c-.9 0-1.7-.3-2.3-1L12 15.4z"/></svg>',
+    'dinheiro': '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/><path d="M6 12h.01M18 12h.01"/></svg>',
+    'cartao': '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20M6 15h4"/></svg>'
+  };
+  function icone(p) { var s = p.toLowerCase(); return s.indexOf('pix') >= 0 ? ICONES.pix : (s.indexOf('dinheiro') >= 0 ? ICONES.dinheiro : ICONES.cartao); }
+
+  /* ---------- Entrada ---------- */
+  function montarFiliais() {
+    var sel = $('selFilial'), atual = sel.value || (sessao && sessao.filial) || ls.get('pdv_ultFilial', '');
+    sel.innerHTML = '<option value="">Escolha a filial…</option>' + cfg.filiais.map(function (f) { return '<option>' + esc(f) + '</option>'; }).join('');
+    if (atual) sel.value = atual;
+    $('inpNome').value = $('inpNome').value || ls.get('pdv_ultNome', '');
+  }
+
+  function mostrarEntrada() {
+    montarFiliais();
+    $('telaEntrada').classList.remove('oculto');
+    $('telaApp').classList.add('oculto');
+  }
+
+  $('btnEntrar').onclick = function () {
+    var f = $('selFilial').value, n = $('inpNome').value.trim().replace(/\s+/g, ' ');
+    if (!f) return API.toast('Escolha a filial', 'erro');
+    if (n.length < 2) return API.toast('Digite seu nome', 'erro');
+    sessao = { filial: f, vendedor: n, desde: new Date().toISOString() };
+    ls.set('pdv_sessao', sessao); ls.set('pdv_ultFilial', f); ls.set('pdv_ultNome', n);
+    abrirApp();
+  };
+
+  $('btnSair').onclick = function () {
+    if (Object.keys(carrinho).some(function (k) { return carrinho[k] > 0; }) && !confirm('Descartar a venda em andamento?')) return;
+    sessao = null; ls.set('pdv_sessao', null); mostrarEntrada();
+  };
+
+  $('btnServidor').onclick = function () {
+    abrirModal('<h2 class="titulo" style="font-size:30px;margin-bottom:14px">Servidor</h2>' +
+      '<p class="pequeno">Cole o endereço do App da Web (termina em <b>/exec</b>) e a chave do app. Normalmente isso já vem configurado.</p>' +
+      '<label class="campo"><span>Endereço</span><input id="cfgUrl" class="input" value="' + esc(API.url()) + '" placeholder="https://script.google.com/macros/s/…/exec"></label>' +
+      '<label class="campo"><span>Chave do app</span><input id="cfgChave" class="input" value="' + esc(API.chave()) + '"></label>' +
+      '<div class="grid2"><button class="btn claro" data-fechar>Cancelar</button><button class="btn vermelho" id="cfgSalvar">Salvar</button></div>');
+    $('cfgSalvar').onclick = function () { API.configurar($('cfgUrl').value, $('cfgChave').value); fecharModal(); carregarConfig(true); };
+  };
+
+  /* ---------- App ---------- */
+  function abrirApp() {
+    $('telaEntrada').classList.add('oculto');
+    $('telaApp').classList.remove('oculto');
+    $('lblFilial').textContent = sessao.filial;
+    $('lblNome').textContent = 'Caixa: ' + sessao.vendedor;
+    novaVenda();
+    trocarAba('venda');
+    atualizarSinc();
+    sincronizar();
+  }
+
+  document.querySelectorAll('.abas button').forEach(function (b) { b.onclick = function () { trocarAba(b.dataset.aba); }; });
+  function trocarAba(a) {
+    document.querySelectorAll('.abas button').forEach(function (b) { b.classList.toggle('on', b.dataset.aba === a); });
+    $('abaVenda').classList.toggle('oculto', a !== 'venda');
+    $('abaHoje').classList.toggle('oculto', a !== 'hoje');
+    $('rodape').classList.toggle('oculto', a !== 'venda');
+    if (a === 'hoje') carregarHoje();
+  }
+
+  function produtosAtivos() { return (cfg.produtos || []).filter(function (p) { return p.ativo !== false; }); }
+
+  function novaVenda() {
+    carrinho = {};
+    var ps = produtosAtivos();
+    ps.forEach(function (p) { carrinho[p.codigo] = ps.length === 1 ? 1 : 0; });
+    pagamento = '';
+    $('inpRecebido').value = ''; $('inpCliente').value = ''; $('inpTel').value = '';
+    $('detCliente').open = false;
+    montarProdutos(); montarPagamentos(); calcular(); avisos();
+  }
+
+  function montarProdutos() {
+    $('produtos').innerHTML = produtosAtivos().map(function (p) {
+      return '<div class="card" data-prod="' + esc(p.codigo) + '">' +
+        '<div class="produto"><img src="capa.jpg" alt=""><div><h1 class="titulo">' + esc(p.nome) + '</h1><div class="autor">' + esc(p.autor || '') + '</div></div></div>' +
+        '<div class="faixas">' +
+          '<div class="faixa" data-f="1"><small>1 livro</small><b class="mono">' + brl(p.preco1) + '</b></div>' +
+          '<div class="faixa" data-f="2"><small>2 livros</small><b class="mono">' + brl(p.preco2) + '</b></div>' +
+          '<div class="faixa" data-f="3"><small>3 ou mais</small><b class="mono">' + brl(p.preco3) + '</b></div>' +
+        '</div>' +
+        '<div class="qtd"><button class="menos" aria-label="Menos">−</button><div class="n mono">0</div><button class="mais" aria-label="Mais">+</button></div>' +
+        '<div class="atalhos"><button data-q="1">1</button><button data-q="2">2</button><button data-q="3">3</button><button data-q="5">5</button><button data-q="10">10</button></div>' +
+        '<p class="pequeno" style="text-align:center;margin:10px 0 0" data-sub></p>' +
+      '</div>';
+    }).join('') || '<div class="card vazio">Nenhum produto ativo na planilha.</div>';
+
+    document.querySelectorAll('[data-prod]').forEach(function (el) {
+      var cod = el.dataset.prod;
+      el.querySelector('.menos').onclick = function () { carrinho[cod] = Math.max(0, (carrinho[cod] || 0) - 1); calcular(); };
+      el.querySelector('.mais').onclick = function () { carrinho[cod] = Math.min(999, (carrinho[cod] || 0) + 1); calcular(); };
+      el.querySelectorAll('[data-q]').forEach(function (b) { b.onclick = function () { carrinho[cod] = Number(b.dataset.q); calcular(); }; });
+    });
+  }
+
+  function montarPagamentos() {
+    $('pagamentos').innerHTML = (cfg.pagamentos || PAD.pagamentos).map(function (p) {
+      return '<button class="pag" data-pag="' + esc(p) + '">' + icone(p) + '<span>' + esc(p) + '</span></button>';
+    }).join('');
+    document.querySelectorAll('[data-pag]').forEach(function (b) {
+      b.onclick = function () { pagamento = b.dataset.pag; calcular(); if (ehDinheiro()) setTimeout(function () { $('inpRecebido').focus(); }, 50); };
+    });
+  }
+  function ehDinheiro() { return pagamento.toLowerCase().indexOf('dinheiro') >= 0; }
+
+  function itensVenda() {
+    return produtosAtivos().filter(function (p) { return carrinho[p.codigo] > 0; }).map(function (p) {
+      var q = carrinho[p.codigo], u = API.precoUnit(p, q);
+      return { codigo: p.codigo, nome: p.nome, qtd: q, unit: u, total: Math.round(u * q * 100) / 100, cheio: Math.round(p.preco1 * q * 100) / 100 };
+    });
+  }
+
+  function parseValor(s) { s = String(s || '').replace(/[^\d,.]/g, ''); if (s.indexOf(',') >= 0) s = s.replace(/\./g, '').replace(',', '.'); return Number(s) || 0; }
+
+  function calcular() {
+    var itens = itensVenda();
+    var total = itens.reduce(function (a, i) { return a + i.total; }, 0);
+    var cheio = itens.reduce(function (a, i) { return a + i.cheio; }, 0);
+    total = Math.round(total * 100) / 100;
+
+    produtosAtivos().forEach(function (p) {
+      var el = document.querySelector('[data-prod="' + CSS.escape(p.codigo) + '"]'); if (!el) return;
+      var q = carrinho[p.codigo] || 0;
+      el.querySelector('.n').textContent = q;
+      var faixa = q >= 3 ? 3 : q;
+      el.querySelectorAll('.faixa').forEach(function (f) { f.classList.toggle('ativa', Number(f.dataset.f) === faixa); });
+      el.querySelector('[data-sub]').textContent = q ? q + ' × ' + brl(API.precoUnit(p, q)) + ' = ' + brl(API.precoUnit(p, q) * q) : 'Escolha a quantidade';
+    });
+    $('lblTotal').textContent = brl(total);
+    $('lblEco').textContent = cheio - total > 0.004 ? 'Promoção: economia de ' + brl(cheio - total) : '';
+
+    document.querySelectorAll('[data-pag]').forEach(function (b) { b.classList.toggle('sel', b.dataset.pag === pagamento); });
+    $('boxTroco').classList.toggle('oculto', !ehDinheiro());
+    if (ehDinheiro()) {
+      var notas = [], base = [20, 50, 100, 150, 200, 300];
+      if (total > 0) notas.push(total);
+      base.forEach(function (n) { if (n > total && notas.length < 5) notas.push(n); });
+      $('notas').innerHTML = notas.map(function (n, i) { return '<button data-nota="' + n + '">' + (i === 0 ? 'Valor exato' : brl(n)) + '</button>'; }).join('');
+      document.querySelectorAll('[data-nota]').forEach(function (b) { b.onclick = function () { $('inpRecebido').value = Number(b.dataset.nota).toFixed(2).replace('.', ','); troco(); }; });
+      troco();
+    }
+    $('btnFinalizar').disabled = !(total > 0);
+    return total;
+  }
+  function troco() {
+    var total = itensVenda().reduce(function (a, i) { return a + i.total; }, 0);
+    var r = parseValor($('inpRecebido').value);
+    var el = $('lblTroco');
+    if (!r) { el.textContent = '—'; el.style.color = ''; return; }
+    var t = r - total;
+    el.textContent = t < -0.004 ? 'Faltam ' + brl(-t) : brl(t);
+    el.style.color = t < -0.004 ? 'var(--vermelho)' : 'var(--verde)';
+  }
+  $('inpRecebido').addEventListener('input', troco);
+
+  function avisos() {
+    var semServ = !API.url();
+    $('avisoServidor').classList.toggle('oculto', !semServ);
+    $('avisoServidor').innerHTML = semServ ? '<span>⚙️</span><span>Servidor ainda não configurado: as vendas ficam guardadas neste aparelho e serão enviadas à planilha assim que ele for configurado.</span>' : '';
+    var s = cfg.saldos && sessao ? cfg.saldos[sessao.filial] : undefined;
+    var mostrar = typeof s === 'number' && s <= (cfg.alertaEstoque || 5);
+    $('avisoEstoque').classList.toggle('oculto', !mostrar);
+    if (mostrar) $('avisoEstoque').innerHTML = '<span>📦</span><span>' + (s <= 0 ? 'Pelo controle, esta filial está <b>sem livros</b>. Avise o administrador.' : 'Restam <b>' + s + '</b> livros nesta filial, pelo controle.') + '</span>';
+  }
+
+  /* ---------- Finalizar ---------- */
+  $('btnFinalizar').onclick = function () {
+    var itens = itensVenda();
+    var total = calcular();
+    if (!itens.length) return API.toast('Escolha a quantidade', 'erro');
+    if (!pagamento) { API.toast('Escolha a forma de pagamento', 'erro'); $('pagamentos').scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
+    var recebido = ehDinheiro() ? parseValor($('inpRecebido').value) : 0;
+    if (recebido && recebido + 0.004 < total) return API.toast('Valor recebido menor que o total', 'erro');
+
+    var linhas = itens.map(function (i) { return '<dt>' + i.qtd + '× ' + esc(i.nome) + '<br><small>' + brl(i.unit) + ' cada</small></dt><dd class="mono">' + brl(i.total) + '</dd>'; }).join('');
+    abrirModal('<div class="recibo"><span class="sobre">Confirme a venda</span><h2 class="titulo" style="margin-top:6px">' + brl(total) + '</h2>' +
+      '<dl>' + linhas + '<dt>Pagamento</dt><dd>' + esc(pagamento) + '</dd>' +
+      (recebido ? '<dt>Recebido</dt><dd class="mono">' + brl(recebido) + '</dd><dt>Troco</dt><dd class="mono">' + brl(recebido - total) + '</dd>' : '') +
+      ($('inpCliente').value.trim() ? '<dt>Cliente</dt><dd>' + esc($('inpCliente').value.trim()) + '</dd>' : '') +
+      '</dl><div class="grid2"><button class="btn claro" data-fechar>Voltar</button><button class="btn vermelho" id="btnConfirmar">Confirmar</button></div></div>');
+
+    $('btnConfirmar').onclick = function () {
+      this.disabled = true;
+      var agora = new Date();
+      var venda = {
+        id: 'V' + agora.getTime().toString(36).toUpperCase() + Math.random().toString(36).slice(2, 5).toUpperCase(),
+        quando: agora.toISOString(), filial: sessao.filial, vendedor: sessao.vendedor,
+        itens: itens.map(function (i) { return { codigo: i.codigo, qtd: i.qtd }; }),
+        pagamento: pagamento, recebido: recebido || '', cliente: $('inpCliente').value.trim(), telefone: $('inpTel').value.trim(),
+        dispositivo: dispositivo
+      };
+      var hist = ls.get('pdv_hist', []);
+      hist.push({ id: venda.id, quando: venda.quando, data: API.hojeISO(agora), filial: venda.filial, vendedor: venda.vendedor,
+        qtd: itens.reduce(function (a, i) { return a + i.qtd; }, 0), total: total, pagamento: pagamento, cliente: venda.cliente, status: 'OK', sinc: false });
+      ls.set('pdv_hist', hist.slice(-500));
+      var fila = ls.get('pdv_fila', []); fila.push({ tipo: 'venda', venda: venda }); ls.set('pdv_fila', fila);
+      if (cfg.saldos && typeof cfg.saldos[sessao.filial] === 'number') { cfg.saldos[sessao.filial] -= hist[hist.length - 1].qtd; ls.set('pdv_config', cfg); }
+
+      abrirModal('<div class="recibo"><div class="check"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3"><path d="M5 12l5 5 9-10"/></svg></div>' +
+        '<h2 class="titulo">Venda registrada</h2><p class="pequeno mono">Nº ' + venda.id + '</p>' +
+        '<dl><dt>Total</dt><dd class="mono">' + brl(total) + '</dd><dt>Pagamento</dt><dd>' + esc(pagamento) + '</dd>' +
+        (recebido ? '<dt>Troco</dt><dd class="mono">' + brl(recebido - total) + '</dd>' : '') + '</dl>' +
+        '<button class="btn vermelho bloco" id="btnNova">Nova venda</button></div>');
+      $('btnNova').onclick = function () { fecharModal(); novaVenda(); window.scrollTo({ top: 0, behavior: 'smooth' }); };
+      atualizarSinc();
+      sincronizar();
+    };
+  };
+
+  /* ---------- Sincronização ---------- */
+  function atualizarSinc(erro) {
+    var n = ls.get('pdv_fila', []).length, el = $('lblSinc');
+    el.className = 'status-sinc';
+    if (!API.url()) { el.classList.add('off'); el.textContent = n ? n + ' no aparelho' : 'Sem servidor'; return; }
+    if (n) { el.classList.add('pendente'); el.textContent = (sincronizando ? 'Enviando ' : n + ' pendente') + (sincronizando ? '…' : (n > 1 ? 's' : '')); }
+    else if (erro) { el.classList.add('off'); el.textContent = 'Offline'; }
+    else el.textContent = '✓ Planilha em dia';
+  }
+  $('lblSinc').onclick = function () { sincronizar(true); };
+
+  async function sincronizar(manual) {
+    if (sincronizando || !API.url()) { atualizarSinc(); return; }
+    sincronizando = true; atualizarSinc();
+    var erroRede = false;
+    try {
+      var fila = ls.get('pdv_fila', []);
+      while (fila.length) {
+        var item = fila[0];
+        try {
+          if (item.tipo === 'venda') await API.post({ action: 'venda', venda: item.venda });
+          else if (item.tipo === 'cancelar') await API.post({ action: 'cancelar', id: item.id, por: item.por, motivo: item.motivo });
+          marcarSinc(item);
+          fila.shift(); ls.set('pdv_fila', fila);
+        } catch (e) {
+          if (e.servidor && /não encontrada/i.test(e.message) && item.tipo === 'cancelar') { fila.shift(); ls.set('pdv_fila', fila); continue; }
+          if (e.servidor) API.toast('Planilha recusou: ' + e.message, 'erro');
+          erroRede = !e.servidor;
+          break;
+        }
+      }
+      if (manual && !fila.length) API.toast('Tudo enviado para a planilha', 'ok');
+    } finally {
+      sincronizando = false; atualizarSinc(erroRede);
+    }
+  }
+  function marcarSinc(item) {
+    if (item.tipo !== 'venda') return;
+    var h = ls.get('pdv_hist', []);
+    h.forEach(function (x) { if (x.id === item.venda.id) x.sinc = true; });
+    ls.set('pdv_hist', h);
+  }
+  window.addEventListener('online', function () { sincronizar(); });
+  setInterval(function () { if (ls.get('pdv_fila', []).length) sincronizar(); }, 30000);
+
+  async function carregarConfig(avisar) {
+    try {
+      var r = await API.get('config');
+      cfg = { filiais: r.filiais && r.filiais.length ? r.filiais : PAD.filiais, produtos: r.produtos && r.produtos.length ? r.produtos : PAD.produtos,
+        pagamentos: r.pagamentos && r.pagamentos.length ? r.pagamentos : PAD.pagamentos, alertaEstoque: r.alertaEstoque, saldos: r.saldos || {} };
+      ls.set('pdv_config', cfg);
+      if (avisar) API.toast('Conectado à planilha', 'ok');
+      if (sessao && !$('telaApp').classList.contains('oculto')) {
+        var vazio = !Object.keys(carrinho).some(function (k) { return carrinho[k] > (produtosAtivos().length === 1 ? 1 : 0); }) && !pagamento;
+        if (vazio) novaVenda(); else avisos();
+      } else montarFiliais();
+      sincronizar();
+    } catch (e) {
+      if (avisar && e.message !== 'SEM_SERVIDOR') API.toast('Não conectou: ' + e.message, 'erro');
+      if (sessao) avisos();
+    }
+  }
+
+  /* ---------- Vendas de hoje ---------- */
+  async function carregarHoje() {
+    var hoje = API.hojeISO();
+    var locais = ls.get('pdv_hist', []).filter(function (h) { return h.filial === sessao.filial && h.data === hoje; });
+    renderHoje(resumoLocal(locais), 'neste aparelho');
+    if (!API.url()) return;
+    try {
+      var r = await API.post({ action: 'resumoFilial', filial: sessao.filial, data: hoje });
+      // junta o que ainda não subiu
+      var idsServ = {}; r.lista.forEach(function (v) { idsServ[v.id] = 1; });
+      var pend = locais.filter(function (h) { return !idsServ[h.id]; });
+      pend.forEach(function (h) { r.lista.unshift({ id: h.id, hora: horaDe(h.quando), vendedor: h.vendedor, qtd: h.qtd, total: h.total, pagamento: h.pagamento, cliente: h.cliente, status: h.status, pend: true });
+        if (h.status !== 'CANCELADA') { r.livros += h.qtd; r.total += h.total; r.porPagamento[h.pagamento] = (r.porPagamento[h.pagamento] || 0) + h.total; r.vendas++; } });
+      cfg.saldos = cfg.saldos || {}; cfg.saldos[sessao.filial] = r.saldo - pend.filter(function (h) { return h.status !== 'CANCELADA'; }).reduce(function (a, h) { return a + h.qtd; }, 0);
+      ls.set('pdv_config', cfg);
+      r.saldo = cfg.saldos[sessao.filial];
+      renderHoje(r, 'todos os caixas da filial');
+    } catch (e) { /* fica com o local */ }
+  }
+  function horaDe(iso) { var d = new Date(iso); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); }
+  function resumoLocal(lista) {
+    var r = { livros: 0, total: 0, vendas: 0, porPagamento: {}, lista: [], saldo: cfg.saldos ? cfg.saldos[sessao.filial] : undefined };
+    lista.slice().reverse().forEach(function (h) {
+      r.lista.push({ id: h.id, hora: horaDe(h.quando), vendedor: h.vendedor, qtd: h.qtd, total: h.total, pagamento: h.pagamento, cliente: h.cliente, status: h.status, pend: !h.sinc });
+      if (h.status === 'CANCELADA') return;
+      r.livros += h.qtd; r.total += h.total; r.vendas++;
+      r.porPagamento[h.pagamento] = (r.porPagamento[h.pagamento] || 0) + h.total;
+    });
+    return r;
+  }
+  function renderHoje(r, fonte) {
+    $('kTotal').textContent = brl(r.total);
+    $('kFonte').textContent = fonte;
+    $('kLivros').textContent = r.livros;
+    $('kVendas').textContent = r.vendas + (r.vendas === 1 ? ' venda' : ' vendas');
+    $('kSaldo').textContent = typeof r.saldo === 'number' ? r.saldo : '—';
+    var pags = Object.keys(r.porPagamento);
+    $('listaPag').innerHTML = pags.length ? pags.map(function (p) { return '<li><div class="info"><b>' + esc(p) + '</b></div><div class="valor mono">' + brl(r.porPagamento[p]) + '</div></li>'; }).join('') : '<li class="vazio">Nenhuma venda hoje ainda.</li>';
+    $('listaVendas').innerHTML = r.lista.length ? r.lista.map(function (v) {
+      var canc = v.status === 'CANCELADA';
+      return '<li><div class="info' + (canc ? ' riscado' : '') + '"><b>' + v.qtd + (v.qtd === 1 ? ' livro' : ' livros') + ' · ' + esc(v.pagamento) + '</b>' +
+        '<span>' + esc(v.hora) + ' · ' + esc(v.vendedor) + (v.cliente ? ' · ' + esc(v.cliente) : '') + '</span></div>' +
+        (canc ? '<span class="tag canc">Cancelada</span>' : (v.pend ? '<span class="tag pend">Pendente</span>' : '')) +
+        '<div class="valor mono' + (canc ? ' riscado' : '') + '">' + brl(v.total) + '</div>' +
+        (canc ? '' : '<button class="btn claro peq" data-cancelar="' + esc(v.id) + '" aria-label="Cancelar venda">✕</button>') + '</li>';
+    }).join('') : '<li class="vazio">Nenhuma venda hoje ainda.</li>';
+    document.querySelectorAll('[data-cancelar]').forEach(function (b) { b.onclick = function () { pedirCancelamento(b.dataset.cancelar); }; });
+  }
+  $('btnAtualizar').onclick = function () { carregarHoje(); sincronizar(); };
+
+  function pedirCancelamento(id) {
+    abrirModal('<h2 class="titulo" style="font-size:30px;margin-bottom:10px">Cancelar venda?</h2>' +
+      '<p class="pequeno">A venda continua na planilha, marcada como cancelada, e sai dos totais.</p>' +
+      '<label class="campo"><span>Motivo</span><input id="inpMotivo" class="input" placeholder="Ex.: lançada em dobro" maxlength="120"></label>' +
+      '<div class="grid2"><button class="btn claro" data-fechar>Voltar</button><button class="btn vermelho" id="btnCancOk">Cancelar venda</button></div>');
+    $('btnCancOk').onclick = function () {
+      var motivo = $('inpMotivo').value.trim();
+      if (!motivo) return API.toast('Informe o motivo', 'erro');
+      var h = ls.get('pdv_hist', []); var achou = false;
+      h.forEach(function (x) { if (x.id === id) { x.status = 'CANCELADA'; achou = true; } });
+      ls.set('pdv_hist', h);
+      var fila = ls.get('pdv_fila', []);
+      fila.push({ tipo: 'cancelar', id: id, por: sessao.vendedor, motivo: motivo });
+      ls.set('pdv_fila', fila);
+      fecharModal(); API.toast('Venda cancelada', 'ok');
+      sincronizar().then(carregarHoje); carregarHoje();
+    };
+  }
+
+  /* ---------- Modal ---------- */
+  function abrirModal(html) { $('modalConteudo').innerHTML = html; $('modal').classList.remove('oculto');
+    $('modalConteudo').querySelectorAll('[data-fechar]').forEach(function (b) { b.onclick = fecharModal; }); }
+  function fecharModal() { $('modal').classList.add('oculto'); }
+  $('modal').addEventListener('click', function (e) { if (e.target === $('modal') && !$('btnNova')) fecharModal(); });
+
+  /* ---------- Início ---------- */
+  if (sessao && sessao.filial) abrirApp(); else mostrarEntrada();
+  carregarConfig(false);
+})();
