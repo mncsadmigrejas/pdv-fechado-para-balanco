@@ -20,6 +20,6 @@ window.PDV_CONFIG = {
       'Vargem Pequena', 'Vila da Penha', 'Vila Valqueire'
     ],
     alertaEstoque: 5,
-    parcelamento: '100:2, 150:3, 200:4, 500:6'
+    parcelamento: '150:3'
   }
 };

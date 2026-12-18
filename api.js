@@ -85,8 +85,8 @@
   });
 
   /* ---------- Parcelamento no crédito ---------- */
-  // Regra padrão: a partir de R$ 100 até 2x, R$ 150 até 3x, R$ 200 até 4x, R$ 500 até 6x (pode ser trocada na aba Config)
-  var FAIXAS_PARCELAS_PADRAO = [[100, 2], [150, 3], [200, 4], [500, 6]];
+  // Regra padrão: a partir de R$ 150, em 2x ou 3x sem juros (pode ser trocada na aba Config)
+  var FAIXAS_PARCELAS_PADRAO = [[150, 3]];
   function lerFaixas(txt) {
     if (!txt) return FAIXAS_PARCELAS_PADRAO;
     var f = String(txt).split(/[,;]/).map(function (p) {

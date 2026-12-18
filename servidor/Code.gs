@@ -24,7 +24,7 @@ var TIPO_FUNCIONARIO = 'FUNCIONÁRIO';
 var CONFIG_PRECO_FUNC = 'Preço funcionário (R$ por livro)';
 var CONFIG_FILIAL_FUNC = 'Estoque das vendas para funcionário';
 var CONFIG_PARCELAS = 'Parcelamento no crédito (a partir de R$:parcelas)';
-var PARCELAS_PADRAO = '100:2, 150:3, 200:4, 500:6';
+var PARCELAS_PADRAO = '150:3';
 var CAB_MOV = ['ID', 'Data/Hora', 'Data', 'Tipo', 'Filial', 'Código', 'Produto', 'Qtd', 'Responsável', 'Observação'];
 var TIPOS_MOV = ['ENTRADA', 'ENVIO', 'DEVOLUCAO', 'AJUSTE_FILIAL', 'AJUSTE_CENTRAL'];
 
@@ -159,7 +159,7 @@ function faixasParcelas_() {
     var m = p.replace(/R\$|\s/g, '').replace(',', '.').split(/[:=x]/i);
     return [Number(m[0]), parseInt(m[1], 10)];
   }).filter(function (x) { return x[0] > 0 && x[1] > 1; });
-  return f.length ? f : [[100, 2], [150, 3], [200, 4], [500, 6]];
+  return f.length ? f : [[150, 3]];
 }
 function maxParcelas_(total) {
   var n = 1;
