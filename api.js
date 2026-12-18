@@ -193,6 +193,21 @@
   document.addEventListener('DOMContentLoaded', atualizarBotoes);
   atualizarBotoes();
 
+  /* ---------- Valores em R$ ocultos ----------
+   * Tudo que tem a classe "sigilo" aparece embaçado. Um toque em qualquer valor
+   * mostra todos por 20 segundos; outro toque esconde de novo. */
+  var timerSigilo = null;
+  function esconderValores() { document.documentElement.classList.remove('ver-valores'); clearTimeout(timerSigilo); }
+  document.addEventListener('click', function (e) {
+    if (!e.target.closest || !e.target.closest('.sigilo')) return;
+    e.preventDefault(); e.stopPropagation();
+    if (document.documentElement.classList.contains('ver-valores')) return esconderValores();
+    document.documentElement.classList.add('ver-valores');
+    clearTimeout(timerSigilo); timerSigilo = setTimeout(esconderValores, 20000);
+  }, true);
+  document.addEventListener('visibilitychange', function () { if (document.hidden) esconderValores(); });
+  API.sigilo = function (html) { return '<span class="sigilo">' + html + '</span>'; };
+
   if ('serviceWorker' in navigator) {
     var tinhaVersao = !!navigator.serviceWorker.controller;
     window.addEventListener('load', function () { navigator.serviceWorker.register('sw.js').catch(function () {}); });

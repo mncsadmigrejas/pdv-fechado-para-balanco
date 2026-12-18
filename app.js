@@ -466,7 +466,7 @@
     $('kSaldo').textContent = typeof r.saldo === 'number' ? r.saldo : '—';
     r.porPagamento = API.somarPorForma(r.porPagamento);
     var pags = Object.keys(r.porPagamento);
-    $('listaPag').innerHTML = pags.length ? pags.map(function (p) { return '<li><div class="info"><b>' + esc(p) + '</b></div><div class="valor mono">' + brl(r.porPagamento[p]) + '</div></li>'; }).join('') : '<li class="vazio">Nenhuma venda hoje ainda.</li>';
+    $('listaPag').innerHTML = pags.length ? pags.map(function (p) { return '<li><div class="info"><b>' + esc(p) + '</b></div><div class="valor mono">' + API.sigilo(brl(r.porPagamento[p])) + '</div></li>'; }).join('') : '<li class="vazio">Nenhuma venda hoje ainda.</li>';
     $('listaVendas').innerHTML = r.lista.length ? r.lista.map(function (v) {
       var canc = v.status === 'CANCELADA';
       return '<li><div class="info' + (canc ? ' riscado' : '') + '"><b>' + v.qtd + (v.qtd === 1 ? ' livro' : ' livros') + ' · ' + esc(v.pagamento) + (v.parcelas > 1 ? ' ' + v.parcelas + 'x' : '') + '</b>' +

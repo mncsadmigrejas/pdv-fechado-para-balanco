@@ -191,3 +191,9 @@ button, a, .pag, .faixa, [data-gerenciar] { touch-action: manipulation; }
 .parcelas button.sel { border-color: var(--preto); background: var(--preto); color: #fff; }
 .parcelas button.sel small { color: #ccc; }
 .parcelas button:disabled { opacity: .35; }
+
+/* Valores em R$ ocultos: toque para ver (20 s) */
+.sigilo { cursor: pointer; border-radius: 6px; transition: filter .2s, background .2s; -webkit-tap-highlight-color: transparent; }
+html:not(.ver-valores) .sigilo { filter: blur(7px); user-select: none; -webkit-user-select: none; background: rgba(0,0,0,.06); }
+html:not(.ver-valores) .sigilo * { pointer-events: none; }
+.dica-sigilo { font-size: 12px; color: #888; font-weight: 500; letter-spacing: 0; text-transform: none; }

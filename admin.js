@@ -98,7 +98,7 @@
     var geral = { total: Math.round((t.total + fu.total) * 100) / 100, livros: t.livros + fu.livros, vendas: t.vendas + fu.vendas, porPagamento: {} };
     [t.porPagamento, fu.porPagamento || {}].forEach(function (pp) { Object.keys(pp).forEach(function (k) { geral.porPagamento[k] = Math.round(((geral.porPagamento[k] || 0) + pp[k]) * 100) / 100; }); });
     $('kTotal').textContent = brl(geral.total);
-    $('kVendas').textContent = fu.vendas ? 'Igrejas ' + brl(t.total) + ' · Funcionários ' + brl(fu.total) : geral.vendas + (geral.vendas === 1 ? ' venda' : ' vendas');
+    $('kVendas').innerHTML = fu.vendas ? 'Igrejas ' + API.sigilo(brl(t.total)) + ' · Funcionários ' + API.sigilo(brl(fu.total)) : geral.vendas + (geral.vendas === 1 ? ' venda' : ' vendas');
     $('kLivros').textContent = geral.livros;
     $('kTicket').textContent = fu.livros ? t.livros + ' nas igrejas · ' + fu.livros + ' funcionários' : (t.vendas ? 'média ' + (t.livros / t.vendas).toFixed(1).replace('.', ',') + ' livro(s) por venda' : '');
     $('kCentral').textContent = d.central.saldo;
@@ -121,23 +121,23 @@
       return '<tr class="clicavel" data-filial="' + esc(f.filial) + '"><td><b>' + esc(f.filial) + '</b>' + (f.ativa ? '' : ' <span class="tag">inativa</span>') + '</td>' +
         '<td class="num">' + (f.enviados - f.devolvidos + f.ajustes) + '</td><td class="num">' + f.vendidosTotal + '</td>' +
         '<td class="num ' + (baixo ? 'saldo-baixo' : '') + '">' + f.saldo + '</td>' +
-        '<td class="num">' + f.livros + '</td><td class="num"><div style="display:flex;align-items:center;gap:8px;justify-content:flex-end"><div class="barra"><i style="width:' + Math.round(f.total / max * 100) + '%"></i></div>' + brl(f.total) + '</div></td>' +
-        pags.map(function (p) { return '<td class="num">' + (f.porPagamento[p] ? brl(f.porPagamento[p]) : '—') + '</td>'; }).join('') +
+        '<td class="num">' + f.livros + '</td><td class="num"><div style="display:flex;align-items:center;gap:8px;justify-content:flex-end"><div class="barra"><i style="width:' + Math.round(f.total / max * 100) + '%"></i></div>' + API.sigilo(brl(f.total)) + '</div></td>' +
+        pags.map(function (p) { return '<td class="num">' + (f.porPagamento[p] ? API.sigilo(brl(f.porPagamento[p])) : '—') + '</td>'; }).join('') +
         '<td>' + (f.ultimaVenda ? f.ultimaVenda.split('-').reverse().join('/') : '—') + '</td>' +
         '<td><button class="btn claro peq" data-enviar="' + esc(f.filial) + '">Enviar</button></td></tr>';
     }).join('');
     var linhaFunc = fu.vendas ? '<tr style="background:#fff5f5"><td><b>Funcionários</b> <span class="pequeno">(estoque ' + esc(d.config.filialFuncionario || 'Barra') + ')</span></td><td class="num">—</td><td class="num">—</td><td class="num">—</td>' +
-      '<td class="num">' + fu.livros + '</td><td class="num">' + brl(fu.total) + '</td>' +
-      pags.map(function (p) { return '<td class="num">' + ((fu.porPagamento || {})[p] ? brl(fu.porPagamento[p]) : '—') + '</td>'; }).join('') + '<td></td><td></td></tr>' : '';
-    var rodape = linhaFunc + '<tr class="total"><td>Total</td><td class="num">' + tot.env + '</td><td class="num">' + tot.vend + '</td><td class="num">' + tot.saldo + '</td><td class="num">' + geral.livros + '</td><td class="num">' + brl(geral.total) + '</td>' +
-      pags.map(function (p) { return '<td class="num">' + brl(geral.porPagamento[p] || 0) + '</td>'; }).join('') + '<td></td><td></td></tr>';
+      '<td class="num">' + fu.livros + '</td><td class="num">' + API.sigilo(brl(fu.total)) + '</td>' +
+      pags.map(function (p) { return '<td class="num">' + ((fu.porPagamento || {})[p] ? API.sigilo(brl(fu.porPagamento[p])) : '—') + '</td>'; }).join('') + '<td></td><td></td></tr>' : '';
+    var rodape = linhaFunc + '<tr class="total"><td>Total</td><td class="num">' + tot.env + '</td><td class="num">' + tot.vend + '</td><td class="num">' + tot.saldo + '</td><td class="num">' + geral.livros + '</td><td class="num">' + API.sigilo(brl(geral.total)) + '</td>' +
+      pags.map(function (p) { return '<td class="num">' + API.sigilo(brl(geral.porPagamento[p] || 0)) + '</td>'; }).join('') + '<td></td><td></td></tr>';
     $('tabFiliais').innerHTML = cab + '<tbody>' + linhas + rodape + '</tbody>';
     document.querySelectorAll('[data-enviar]').forEach(function (b) { b.onclick = function (e) { e.stopPropagation(); formMov('ENVIO', b.dataset.enviar); }; });
     document.querySelectorAll('tr[data-filial]').forEach(function (tr) { tr.onclick = function () { $('fFilial').value = tr.dataset.filial; renderVendas(); $('listaVendas').scrollIntoView({ behavior: 'smooth', block: 'start' }); }; });
 
     $('listaPag').innerHTML = pags.map(function (p) {
       var v = geral.porPagamento[p] || 0, pct = geral.total ? Math.round(v / geral.total * 100) : 0;
-      return '<li><div class="info"><b>' + esc(p) + '</b><div class="barra" style="margin-top:6px"><i style="width:' + pct + '%"></i></div></div><span class="pequeno">' + pct + '%</span><div class="valor mono">' + brl(v) + '</div></li>';
+      return '<li><div class="info"><b>' + esc(p) + '</b><div class="barra" style="margin-top:6px"><i style="width:' + pct + '%"></i></div></div><span class="pequeno">' + pct + '%</span><div class="valor mono">' + API.sigilo(brl(v)) + '</div></li>';
     }).join('');
 
     var sel = $('fFilial'), atual = sel.value;
@@ -241,7 +241,7 @@
   function renderFuncionarios() {
     var fu = dados.funcionarios || { total: 0, livros: 0, vendas: 0, lista: [] }, cf = dados.config || {};
     $('lblFuncRegra').textContent = 'Preço especial ' + brl(cf.precoFuncionario || 60) + ' por livro, em qualquer quantidade. Os livros saem do estoque de ' + (cf.filialFuncionario || 'Matriz Barra da Tijuca') + '.';
-    $('lblFuncResumo').textContent = fu.vendas ? fu.vendas + (fu.vendas === 1 ? ' venda' : ' vendas') + ' · ' + fu.livros + ' livros · ' + brl(fu.total) : '';
+    $('lblFuncResumo').innerHTML = fu.vendas ? fu.vendas + (fu.vendas === 1 ? ' venda' : ' vendas') + ' · ' + fu.livros + ' livros · ' + API.sigilo(brl(fu.total)) : '';
     $('listaFunc').innerHTML = fu.lista.length ? fu.lista.slice(0, 60).map(function (v) {
       var canc = v.status === 'CANCELADA';
       return '<li><div class="info' + (canc ? ' riscado' : '') + '"><b>' + esc(v.cliente) + '</b><span>' + v.qtd + (v.qtd === 1 ? ' livro' : ' livros') + ' · ' + esc(v.pagamento) + (v.parcelas > 1 ? ' ' + v.parcelas + 'x' : '') + ' · ' + esc(v.dataHora) + '</span></div>' +
