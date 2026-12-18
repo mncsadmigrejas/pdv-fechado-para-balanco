@@ -2,6 +2,7 @@
   "name": "PDV · Fechado Para Balanço",
   "short_name": "PDV Livro",
   "description": "Registro de vendas do livro Fechado Para Balanço por filial",
+  "id": "./index.html",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",

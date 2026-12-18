@@ -56,6 +56,74 @@
   window.API = { url: url, chave: chave, get: get, post: post, brl: brl, hojeISO: hojeISO, precoUnit: precoUnit, esc: esc, toast: toast,
     configurar: function (u, k) { localStorage.setItem('pdv_api', u.trim()); if (k != null) localStorage.setItem('pdv_chave', k.trim()); } };
 
+  /* ---------- Instalar na tela de início ---------- */
+  var promptInstalar = null;
+  var ua = navigator.userAgent || '';
+  var ehIOS = /iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  var ehAndroid = /Android/i.test(ua);
+  function instalado() {
+    return (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || window.navigator.standalone === true;
+  }
+  function atualizarBotoes() {
+    var mostrar = !instalado() && (ehIOS || ehAndroid || !!promptInstalar);
+    document.querySelectorAll('[data-instalar]').forEach(function (el) { el.classList.toggle('oculto', !mostrar); });
+  }
+  window.addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); promptInstalar = e; atualizarBotoes(); });
+  window.addEventListener('appinstalled', function () { promptInstalar = null; atualizarBotoes(); toast('App instalado! Agora é só abrir pelo ícone na tela de início.', 'ok'); });
+
+  var ICONE_COMPARTILHAR = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#0a84ff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-5px"><path d="M12 3v12M8 7l4-4 4 4"/><path d="M6 11H5a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-8a1 1 0 0 0-1-1h-1"/></svg>';
+  var ICONE_MAIS = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:-5px"><rect x="3" y="3" width="18" height="18" rx="4"/><path d="M12 8v8M8 12h8"/></svg>';
+
+  function passoAPasso(html) {
+    var m = document.getElementById('modalInstalar');
+    if (!m) {
+      m = document.createElement('div'); m.id = 'modalInstalar'; m.className = 'modal';
+      m.addEventListener('click', function (e) { if (e.target === m) m.classList.add('oculto'); });
+      document.body.appendChild(m);
+    }
+    m.innerHTML = '<div class="folha">' + html + '<button class="btn vermelho bloco" style="margin-top:16px" id="fecharInstalar">Entendi</button></div>';
+    m.classList.remove('oculto');
+    document.getElementById('fecharInstalar').onclick = function () { m.classList.add('oculto'); };
+  }
+
+  async function instalar() {
+    if (instalado()) return toast('O app já está instalado neste aparelho', 'ok');
+    if (promptInstalar) {
+      promptInstalar.prompt();
+      var r = await promptInstalar.userChoice.catch(function () { return {}; });
+      promptInstalar = null; atualizarBotoes();
+      if (r && r.outcome === 'accepted') toast('Instalando…', 'ok');
+      return;
+    }
+    var nome = document.querySelector('meta[name="apple-mobile-web-app-title"]');
+    nome = nome ? nome.content : 'o app';
+    var titulo = '<span class="sobre">Instalar</span><h2 class="titulo" style="font-size:32px;margin:6px 0 14px">' + nome + ' na tela de início</h2>';
+    var passo = function (n, t) { return '<div style="display:flex;gap:12px;align-items:flex-start;margin:12px 0"><b style="flex:none;width:28px;height:28px;border-radius:50%;background:#111;color:#fff;display:grid;place-items:center;font-size:14px">' + n + '</b><div style="padding-top:3px;line-height:1.45">' + t + '</div></div>'; };
+    if (ehIOS) {
+      var naoSafari = /CriOS|FxiOS|EdgiOS|OPiOS/.test(ua);
+      passoAPasso(titulo +
+        passo(1, 'Toque no botão <b>Compartilhar</b> ' + ICONE_COMPARTILHAR + (naoSafari ? ' (no Chrome do iPhone ele fica na barra de endereço, no alto)' : ' na barra do Safari (embaixo ou no alto da tela)') + '.') +
+        passo(2, 'Role a lista e toque em <b>Adicionar à Tela de Início</b> ' + ICONE_MAIS + '.') +
+        passo(3, 'Toque em <b>Adicionar</b>. O ícone com a capa do livro aparece na sua tela de início.') +
+        '<p class="pequeno">Depois disso, abra sempre pelo ícone: o app funciona sem internet e não perde vendas guardadas. Se estiver numa aba anônima, saia dela antes.</p>');
+    } else if (ehAndroid) {
+      passoAPasso(titulo +
+        passo(1, 'Toque no menu <b>⋮</b> do navegador (canto de cima, à direita).') +
+        passo(2, 'Toque em <b>Instalar app</b> ou <b>Adicionar à tela inicial</b>.') +
+        passo(3, 'Confirme em <b>Instalar</b>. O ícone com a capa do livro aparece na tela inicial.') +
+        '<p class="pequeno">Use o Google Chrome para a melhor experiência.</p>');
+    } else {
+      passoAPasso(titulo + '<p>No computador, use o Chrome ou o Edge: clique no ícone de instalar que aparece na barra de endereço, ou no menu ⋮ &gt; <b>Instalar</b>.</p>');
+    }
+  }
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest && e.target.closest('[data-instalar]');
+    if (b && !e.target.closest('[data-fechar-instalar]')) { e.preventDefault(); instalar(); }
+  });
+  window.Instalar = { instalado: instalado, ehIOS: ehIOS, atualizar: atualizarBotoes, abrir: instalar };
+  document.addEventListener('DOMContentLoaded', atualizarBotoes);
+  atualizarBotoes();
+
   if ('serviceWorker' in navigator) {
     window.addEventListener('load', function () { navigator.serviceWorker.register('sw.js').catch(function () {}); });
   }

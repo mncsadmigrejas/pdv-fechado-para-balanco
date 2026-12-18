@@ -1,5 +1,5 @@
 /* Guarda o app no aparelho para abrir mesmo sem internet */
-var VERSAO = 'pdv-v8';
+var VERSAO = 'pdv-v9';
 var ARQUIVOS = ['./', './index.html', './admin.html', './style.css', './config.js', './api.js', './app.js', './admin.js',
   './capa.jpg', './mockup.jpg', './manifest.json', './manifest-admin.json', './icons/icon-192.png', './icons/favicon.png'];
 

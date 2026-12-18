@@ -25,6 +25,7 @@
       <h1 class="titulo">Fechado para<br>balanço</h1>
       <div class="sobre autor">Pr. Ricardo Carvalho</div>
     </div>
+    <button class="btn-instalar oculto" data-instalar type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2" width="12" height="20" rx="3"/><path d="M12 7v7M9 11l3 3 3-3"/></svg>Instalar o app no celular</button>
     <div class="card">
       <label class="campo"><span>Filial</span>
         <select id="selFilial" class="input"><option value="">Escolha a filial…</option></select>
@@ -59,6 +60,11 @@
 
     <!-- ABA VENDA -->
     <div id="abaVenda">
+      <div class="banner-instalar oculto" data-instalar id="bannerInstalar">
+        <div><b>Instale o PDV no celular</b>Funciona sem internet e não perde vendas.</div>
+        <button class="acao" type="button">Instalar</button>
+        <button class="x" type="button" data-fechar-instalar aria-label="Dispensar">×</button>
+      </div>
       <div id="avisoServidor" class="aviso cinza oculto"></div>
       <div id="avisoEstoque" class="aviso amarelo oculto"></div>
       <div id="produtos"></div>

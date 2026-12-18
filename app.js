@@ -65,7 +65,9 @@
   };
 
   $('btnSair').onclick = function () {
-    if (Object.keys(carrinho).some(function (k) { return carrinho[k] > 0; }) && !confirm('Descartar a venda em andamento?')) return;
+    var pend = ls.get('pdv_fila', []).length;
+    if (pend && !confirm('Há ' + pend + (pend === 1 ? ' venda que ainda não foi enviada' : ' vendas que ainda não foram enviadas') + ' para a planilha.\n\n' + (pend === 1 ? 'Ela continua guardada' : 'Elas continuam guardadas') + ' neste aparelho e ' + (pend === 1 ? 'sobe' : 'sobem') + ' quando houver internet. Não apague os dados do navegador nem desinstale o app até lá.\n\nTrocar de caixa mesmo assim?')) return;
+    if (Object.keys(carrinho).some(function (k) { return carrinho[k] > (produtosAtivos().length === 1 ? 1 : 0); }) && !confirm('Descartar a venda em andamento?')) return;
     sessao = null; ls.set('pdv_sessao', null); mostrarEntrada();
   };
 
@@ -253,6 +255,8 @@
     var n = ls.get('pdv_fila', []).length, el = $('lblSinc');
     el.className = 'status-sinc';
     if (!API.url()) { el.classList.add('off'); el.textContent = n ? n + ' no aparelho' : 'Sem servidor'; return; }
+    var b = document.getElementById('bannerInstalar');
+    if (b && n && window.Instalar && !Instalar.instalado()) b.classList.remove('dispensado');
     if (n) { el.classList.add('pendente'); el.textContent = (sincronizando ? 'Enviando ' : n + ' pendente') + (sincronizando ? '…' : (n > 1 ? 's' : '')); }
     else if (erro) { el.classList.add('off'); el.textContent = 'Offline'; }
     else el.textContent = '✓ Planilha em dia';
@@ -421,6 +425,19 @@
     $('modalConteudo').querySelectorAll('[data-fechar]').forEach(function (b) { b.onclick = fecharModal; }); }
   function fecharModal() { $('modal').classList.add('oculto'); }
   $('modal').addEventListener('click', function (e) { if (e.target === $('modal') && !$('btnNova')) fecharModal(); });
+
+  /* ---------- Avisos de vendas não enviadas e instalação ---------- */
+  window.addEventListener('beforeunload', function (e) {
+    if (ls.get('pdv_fila', []).length) { e.preventDefault(); e.returnValue = ''; return ''; }
+  });
+  (function () {
+    var b = $('bannerInstalar');
+    var ate = ls.get('pdv_inst_dispensa', 0);
+    if (ate && Date.now() < ate) b.classList.add('dispensado');
+    b.querySelector('[data-fechar-instalar]').onclick = function (e) {
+      e.stopPropagation(); b.classList.add('dispensado'); ls.set('pdv_inst_dispensa', Date.now() + 3 * 86400000);
+    };
+  })();
 
   /* ---------- Início ---------- */
   if (sessao && sessao.filial && sessao.codigo) abrirApp(); else mostrarEntrada();

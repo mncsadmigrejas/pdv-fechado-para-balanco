@@ -168,4 +168,12 @@ table.tabela tr.total td { font-weight: 800; border-top: 1.5px solid var(--preto
 .linha-flex { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .spacer { flex: 1; }
 .pequeno { font-size: 13px; color: var(--cinza); }
+[data-instalar] { cursor: pointer; }
+.btn-instalar { display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; margin: 0 0 14px; padding: 14px; border-radius: 12px; border: 1.5px dashed var(--vermelho); background: #fff5f5; color: var(--vermelho); font-weight: 800; font-size: 16px; }
+.btn-instalar svg { width: 22px; height: 22px; }
+.banner-instalar { display: flex; align-items: center; gap: 10px; background: var(--preto); color: #fff; border-radius: 12px; padding: 12px 14px; margin-bottom: 14px; font-size: 14px; }
+.banner-instalar b { display: block; font-size: 15px; }
+.banner-instalar .acao { margin-left: auto; background: var(--vermelho); color: #fff; border: 0; border-radius: 9px; padding: 9px 12px; font-weight: 800; font-size: 14px; white-space: nowrap; }
+.banner-instalar .x { background: none; border: 0; color: #aaa; font-size: 20px; padding: 0 2px; line-height: 1; }
+.dispensado { display: none !important; }
 body:has(#telaEntrada:not(.oculto)) .toast, body:has(#telaLogin:not(.oculto)) .toast { bottom: calc(env(safe-area-inset-bottom) + 24px); }
