@@ -31,6 +31,11 @@
   .barra i { display: block; height: 100%; background: var(--vermelho); }
   tr.clicavel { cursor: pointer; }
   tr.clicavel:hover td { background: #fafafa; }
+  .atualizado { margin-top: 8px; border: 0; background: #eef7f1; color: var(--verde); font-weight: 600; font-size: 12px; padding: 5px 10px; border-radius: 999px; display: inline-flex; align-items: center; gap: 6px; }
+  .atualizado::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+  .atualizado.girando { background: #f1f1f1; color: var(--cinza); }
+  .atualizado.girando::before { animation: pisca .8s infinite alternate; }
+  @keyframes pisca { from { opacity: 1; } to { opacity: .2; } }
   .lista li.igreja { display: flex; align-items: center; gap: 12px; padding: 14px 4px; cursor: pointer; }
   .lista li.igreja:hover { background: #fafafa; }
   .igreja .nome { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
@@ -73,7 +78,8 @@
 
   <main class="wrap largo">
     <div class="cabeca">
-      <div><span class="sobre">Painel</span><h1 class="titulo">Estoque e vendas</h1></div>
+      <div><span class="sobre">Painel</span><h1 class="titulo">Estoque e vendas</h1>
+        <button type="button" id="lblAtualizado" class="atualizado" title="Atualizar agora">Carregando…</button></div>
       <span class="spacer"></span>
       <div class="periodo" id="periodo">
         <button data-p="hoje">Hoje</button><button data-p="7">7 dias</button><button data-p="mes">Este mês</button><button data-p="tudo" class="on">Tudo</button>

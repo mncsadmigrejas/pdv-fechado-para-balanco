@@ -56,33 +56,55 @@
   function marcarPeriodo() { document.querySelectorAll('#periodo button').forEach(function (b) { b.classList.toggle('on', b.dataset.p === periodo); }); }
 
   /* ---------- Dados ---------- */
+  // Atualização: uma de cada vez; se pedirem outra no meio, roda de novo no fim (sempre fica com o dado mais novo)
+  var carregando = false, pendente = false, ultimaAtualizacao = 0;
+  function marcarAtualizacao(estado) {
+    var el = $('lblAtualizado'); if (!el) return;
+    if (estado === 'carregando') { el.textContent = 'Atualizando…'; el.classList.add('girando'); return; }
+    el.classList.remove('girando');
+    if (estado === 'erro') { el.textContent = 'Sem conexão · tocar para tentar'; return; }
+    var d = new Date(ultimaAtualizacao);
+    el.textContent = 'Atualizado às ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0') + ':' + String(d.getSeconds()).padStart(2, '0');
+  }
   async function carregar() {
+    if (!sess) return;
+    if (carregando) { pendente = true; return; }
+    carregando = true; marcarAtualizacao('carregando');
     var r = intervalo();
     try {
       dados = await API.post({ action: 'adminPainel', pin: sess.pin, de: r[0], ate: r[1] });
       $('avisoErro').classList.add('oculto');
+      ultimaAtualizacao = Date.now();
       render();
+      marcarAtualizacao('ok');
     } catch (e) {
-      if (/senha/i.test(e.message)) { API.toast(e.message, 'erro'); $('btnSair').click(); return; }
+      marcarAtualizacao('erro');
+      if (/senha/i.test(e.message)) { API.toast(e.message, 'erro'); carregando = false; $('btnSair').click(); return; }
       $('avisoErro').classList.remove('oculto');
       $('avisoErro').textContent = e.message === 'SEM_SERVIDOR' ? 'Servidor não configurado.' : 'Não foi possível carregar: ' + e.message;
+    } finally {
+      carregando = false;
+      if (pendente) { pendente = false; carregar(); }
     }
   }
 
   function render() {
     var d = dados, t = d.totais;
-    $('kTotal').textContent = brl(t.total);
-    var fu = d.funcionarios || { total: 0, livros: 0, vendas: 0, lista: [] };
-    $('kVendas').textContent = t.vendas + (t.vendas === 1 ? ' venda' : ' vendas') + ' nas igrejas' + (fu.total ? ' · + ' + brl(fu.total) + ' de funcionários' : '');
-    $('kLivros').textContent = t.livros;
-    $('kTicket').textContent = t.vendas ? 'média ' + (t.livros / t.vendas).toFixed(1).replace('.', ',') + ' livro(s) por venda' : '';
+    var fu = d.funcionarios || { total: 0, livros: 0, vendas: 0, lista: [], porPagamento: {} };
+    // Totais gerais = igrejas + funcionários
+    var geral = { total: Math.round((t.total + fu.total) * 100) / 100, livros: t.livros + fu.livros, vendas: t.vendas + fu.vendas, porPagamento: {} };
+    [t.porPagamento, fu.porPagamento || {}].forEach(function (pp) { Object.keys(pp).forEach(function (k) { geral.porPagamento[k] = Math.round(((geral.porPagamento[k] || 0) + pp[k]) * 100) / 100; }); });
+    $('kTotal').textContent = brl(geral.total);
+    $('kVendas').textContent = fu.vendas ? 'Igrejas ' + brl(t.total) + ' · Funcionários ' + brl(fu.total) : geral.vendas + (geral.vendas === 1 ? ' venda' : ' vendas');
+    $('kLivros').textContent = geral.livros;
+    $('kTicket').textContent = fu.livros ? t.livros + ' nas igrejas · ' + fu.livros + ' funcionários' : (t.vendas ? 'média ' + (t.livros / t.vendas).toFixed(1).replace('.', ',') + ' livro(s) por venda' : '');
     $('kCentral').textContent = d.central.saldo;
     $('kCentral').className = 'mono' + (d.central.saldo < 0 ? ' vermelho' : '');
     $('kCentralSub').textContent = d.central.entradas + ' entraram · ' + (d.central.enviados - d.central.devolvidos) + ' nas filiais';
     $('kFiliais').textContent = d.emFiliais;
 
     var pags = (d.config.pagamentos || PAD.pagamentos).slice();
-    Object.keys(t.porPagamento).forEach(function (p) { if (pags.indexOf(p) < 0) pags.push(p); });
+    Object.keys(geral.porPagamento).forEach(function (p) { if (pags.indexOf(p) < 0) pags.push(p); });
     var alerta = d.config.alertaEstoque || 5;
 
     var cab = '<thead><tr><th>Filial</th><th class="num">Enviados</th><th class="num">Vendidos</th><th class="num">Saldo</th>' +
@@ -101,14 +123,17 @@
         '<td>' + (f.ultimaVenda ? f.ultimaVenda.split('-').reverse().join('/') : '—') + '</td>' +
         '<td><button class="btn claro peq" data-enviar="' + esc(f.filial) + '">Enviar</button></td></tr>';
     }).join('');
-    var rodape = '<tr class="total"><td>Total</td><td class="num">' + tot.env + '</td><td class="num">' + tot.vend + '</td><td class="num">' + tot.saldo + '</td><td class="num">' + tot.livros + '</td><td class="num">' + brl(tot.total) + '</td>' +
-      pags.map(function (p) { return '<td class="num">' + brl(t.porPagamento[p] || 0) + '</td>'; }).join('') + '<td></td><td></td></tr>';
+    var linhaFunc = fu.vendas ? '<tr style="background:#fff5f5"><td><b>Funcionários</b> <span class="pequeno">(estoque ' + esc(d.config.filialFuncionario || 'Barra') + ')</span></td><td class="num">—</td><td class="num">—</td><td class="num">—</td>' +
+      '<td class="num">' + fu.livros + '</td><td class="num">' + brl(fu.total) + '</td>' +
+      pags.map(function (p) { return '<td class="num">' + ((fu.porPagamento || {})[p] ? brl(fu.porPagamento[p]) : '—') + '</td>'; }).join('') + '<td></td><td></td></tr>' : '';
+    var rodape = linhaFunc + '<tr class="total"><td>Total</td><td class="num">' + tot.env + '</td><td class="num">' + tot.vend + '</td><td class="num">' + tot.saldo + '</td><td class="num">' + geral.livros + '</td><td class="num">' + brl(geral.total) + '</td>' +
+      pags.map(function (p) { return '<td class="num">' + brl(geral.porPagamento[p] || 0) + '</td>'; }).join('') + '<td></td><td></td></tr>';
     $('tabFiliais').innerHTML = cab + '<tbody>' + linhas + rodape + '</tbody>';
     document.querySelectorAll('[data-enviar]').forEach(function (b) { b.onclick = function (e) { e.stopPropagation(); formMov('ENVIO', b.dataset.enviar); }; });
     document.querySelectorAll('tr[data-filial]').forEach(function (tr) { tr.onclick = function () { $('fFilial').value = tr.dataset.filial; renderVendas(); $('listaVendas').scrollIntoView({ behavior: 'smooth', block: 'start' }); }; });
 
     $('listaPag').innerHTML = pags.map(function (p) {
-      var v = t.porPagamento[p] || 0, pct = t.total ? Math.round(v / t.total * 100) : 0;
+      var v = geral.porPagamento[p] || 0, pct = geral.total ? Math.round(v / geral.total * 100) : 0;
       return '<li><div class="info"><b>' + esc(p) + '</b><div class="barra" style="margin-top:6px"><i style="width:' + pct + '%"></i></div></div><span class="pequeno">' + pct + '%</span><div class="valor mono">' + brl(v) + '</div></li>';
     }).join('');
 
@@ -218,7 +243,7 @@
       var canc = v.status === 'CANCELADA';
       return '<li><div class="info' + (canc ? ' riscado' : '') + '"><b>' + esc(v.cliente) + '</b><span>' + v.qtd + (v.qtd === 1 ? ' livro' : ' livros') + ' · ' + esc(v.pagamento) + (v.parcelas > 1 ? ' ' + v.parcelas + 'x' : '') + ' · ' + esc(v.dataHora) + '</span></div>' +
         (canc ? '<span class="tag canc">Cancelada</span>' : '') + '<div class="valor mono' + (canc ? ' riscado' : '') + '">' + brl(v.total) + '</div>' +
-        (canc ? '' : '<button class="btn claro peq" data-canc="' + esc(v.id) + '" aria-label="Cancelar">✕</button>') + '</li>';
+        (canc || v.id === 'local' ? '' : '<button class="btn claro peq" data-canc="' + esc(v.id) + '" aria-label="Cancelar">✕</button>') + '</li>';
     }).join('') : '<li class="vazio">Nenhuma venda para funcionário no período.</li>';
     $('listaFunc').querySelectorAll('[data-canc]').forEach(function (b) { b.onclick = function () { cancelar(b.dataset.canc); }; });
   }
@@ -282,6 +307,19 @@
           codigo: ((cf.produtos || [])[0] || {}).codigo } });
         fecharModal();
         API.toast('Venda registrada: ' + nome + ' · ' + brl(r.total) + (rec ? ' · troco ' + brl(rec - r.total) : ''), 'ok');
+        // Mostra na hora, sem esperar o servidor; em seguida confirma com os dados oficiais
+        if (!r.duplicada && dados) {
+          var fu2 = dados.funcionarios = dados.funcionarios || { total: 0, livros: 0, vendas: 0, lista: [], porPagamento: {}, porPessoa: {} };
+          var agora = new Date();
+          fu2.lista.unshift({ id: 'local', cliente: nome, qtd: st.qtd, total: r.total, pagamento: st.pag, parcelas: r.parcelas, status: 'OK',
+            dataHora: agora.toLocaleDateString('pt-BR') + ' ' + agora.toTimeString().slice(0, 5) });
+          fu2.vendas++; fu2.livros += st.qtd; fu2.total = Math.round((fu2.total + r.total) * 100) / 100;
+          fu2.porPagamento = fu2.porPagamento || {}; fu2.porPagamento[st.pag] = (fu2.porPagamento[st.pag] || 0) + r.total;
+          var pn = nome.toLowerCase(); fu2.porPessoa = fu2.porPessoa || {}; fu2.porPessoa[pn] = (fu2.porPessoa[pn] || 0) + st.qtd;
+          var fb = dados.filiais.filter(function (x) { return x.filial === (cf.filialFuncionario || 'Matriz Barra da Tijuca'); })[0];
+          if (fb) { fb.vendidosTotal += st.qtd; fb.saldo -= st.qtd; }
+          render();
+        }
         carregar();
       } catch (e) { API.toast(e.message, 'erro'); this.disabled = false; this.textContent = 'Registrar venda'; }
     };
@@ -407,5 +445,10 @@
   $('modal').addEventListener('click', function (e) { if (e.target === $('modal')) fecharModal(); });
 
   if (sess && sess.pin) telaAdmin(); else telaLogin();
-  setInterval(function () { if (sess && !document.hidden && $('modal').classList.contains('oculto')) carregar(); }, 60000);
+  // Atualização automática: a cada 15 s com o app aberto, e na hora ao voltar para o app ou à internet
+  setInterval(function () { if (sess && !document.hidden) carregar(); }, 15000);
+  document.addEventListener('visibilitychange', function () { if (!document.hidden && sess && Date.now() - ultimaAtualizacao > 5000) carregar(); });
+  window.addEventListener('focus', function () { if (sess && Date.now() - ultimaAtualizacao > 5000) carregar(); });
+  window.addEventListener('online', function () { if (sess) carregar(); });
+  $('lblAtualizado').onclick = function () { carregar(); };
 })();
