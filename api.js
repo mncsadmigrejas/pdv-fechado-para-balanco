@@ -10,8 +10,13 @@
   function url() { return (localStorage.getItem('pdv_api') || C.API_URL || '').trim(); }
   function chave() { return (localStorage.getItem('pdv_chave') || C.CHAVE || '').trim(); }
 
-  function comTempo(p, ms) {
-    return Promise.race([p, new Promise(function (_, rej) { setTimeout(function () { rej(new Error('Tempo esgotado')); }, ms); })]);
+  // Busca com tempo limite: se estourar, cancela de verdade a conexão (não deixa pedidos pendurados)
+  function buscar(u, opts, ms) {
+    var ctrl = window.AbortController ? new AbortController() : null;
+    var t = setTimeout(function () { if (ctrl) ctrl.abort(); }, ms);
+    return fetch(u, Object.assign({}, opts, ctrl ? { signal: ctrl.signal } : {}))
+      .catch(function (e) { throw new Error(e && e.name === 'AbortError' ? 'Tempo esgotado' : 'Sem conexão'); })
+      .finally(function () { clearTimeout(t); });
   }
 
   async function get(action, params) {
@@ -20,7 +25,7 @@
     u.searchParams.set('action', action);
     u.searchParams.set('chave', chave());
     Object.keys(params || {}).forEach(function (k) { u.searchParams.set(k, params[k]); });
-    var r = await comTempo(fetch(u.toString(), { method: 'GET' }), 20000);
+    var r = await buscar(u.toString(), { method: 'GET' }, 30000);
     var j = await r.json();
     if (!j.ok) throw new Error(j.erro || 'Erro no servidor');
     return j;
@@ -30,7 +35,7 @@
     if (!url()) throw new Error('SEM_SERVIDOR');
     body = Object.assign({ chave: chave() }, body);
     // text/plain evita a verificação CORS extra (preflight) do Apps Script
-    var r = await comTempo(fetch(url(), { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body) }), 40000);
+    var r = await buscar(url(), { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body) }, 40000);
     var j;
     try { j = await r.json(); } catch (x) { throw new Error('Servidor ocupado'); } // página de erro do Google = momentâneo
     if (!j.ok) {
