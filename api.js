@@ -194,19 +194,36 @@
   atualizarBotoes();
 
   /* ---------- Valores em R$ ocultos ----------
-   * Tudo que tem a classe "sigilo" aparece embaçado. Um toque em qualquer valor
+   * Os valores aparecem como "R$ ••••". O botão de olho (ou um toque no valor)
    * mostra todos por 20 segundos; outro toque esconde de novo. */
+  var OLHO = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
+  var OLHO_OFF = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.9 5.2A10.7 10.7 0 0 1 12 5c6.5 0 10 7 10 7a17.6 17.6 0 0 1-2.6 3.6"/><path d="M6.6 6.6C3.9 8.4 2 12 2 12s3.5 7 10 7a10 10 0 0 0 5.4-1.6"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/><path d="M2 2l20 20"/></svg>';
   var timerSigilo = null;
-  function esconderValores() { document.documentElement.classList.remove('ver-valores'); clearTimeout(timerSigilo); }
+  function vendo() { return document.documentElement.classList.contains('ver-valores'); }
+  function pintarOlhos() {
+    var v = vendo();
+    document.querySelectorAll('.olho').forEach(function (b) {
+      b.innerHTML = v ? OLHO : OLHO_OFF;
+      b.setAttribute('aria-label', v ? 'Esconder valores' : 'Mostrar valores');
+      b.setAttribute('aria-pressed', v ? 'true' : 'false');
+    });
+  }
+  function alternarValores(mostrar) {
+    document.documentElement.classList.toggle('ver-valores', mostrar);
+    clearTimeout(timerSigilo);
+    if (mostrar) timerSigilo = setTimeout(function () { alternarValores(false); }, 20000);
+    pintarOlhos();
+  }
   document.addEventListener('click', function (e) {
-    if (!e.target.closest || !e.target.closest('.sigilo')) return;
+    if (!e.target.closest || !e.target.closest('.sigilo, .olho')) return;
     e.preventDefault(); e.stopPropagation();
-    if (document.documentElement.classList.contains('ver-valores')) return esconderValores();
-    document.documentElement.classList.add('ver-valores');
-    clearTimeout(timerSigilo); timerSigilo = setTimeout(esconderValores, 20000);
+    alternarValores(!vendo());
   }, true);
-  document.addEventListener('visibilitychange', function () { if (document.hidden) esconderValores(); });
-  API.sigilo = function (html) { return '<span class="sigilo">' + html + '</span>'; };
+  document.addEventListener('visibilitychange', function () { if (document.hidden) alternarValores(false); });
+  document.addEventListener('DOMContentLoaded', pintarOlhos);
+  API.sigilo = function (html) { return '<span class="sigilo"><span class="sig-v">' + html + '</span><span class="sig-m">R$ ••••</span></span>'; };
+  API.olho = function () { return '<button type="button" class="olho"></button>'; };
+  API.pintarOlhos = pintarOlhos;
 
   if ('serviceWorker' in navigator) {
     var tinhaVersao = !!navigator.serviceWorker.controller;

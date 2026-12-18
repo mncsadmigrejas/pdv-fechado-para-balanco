@@ -97,7 +97,7 @@
     // Totais gerais = igrejas + funcionários
     var geral = { total: Math.round((t.total + fu.total) * 100) / 100, livros: t.livros + fu.livros, vendas: t.vendas + fu.vendas, porPagamento: {} };
     [t.porPagamento, fu.porPagamento || {}].forEach(function (pp) { Object.keys(pp).forEach(function (k) { geral.porPagamento[k] = Math.round(((geral.porPagamento[k] || 0) + pp[k]) * 100) / 100; }); });
-    $('kTotal').textContent = brl(geral.total);
+    $('kTotal').innerHTML = API.sigilo(brl(geral.total));
     $('kVendas').innerHTML = fu.vendas ? 'Igrejas ' + API.sigilo(brl(t.total)) + ' · Funcionários ' + API.sigilo(brl(fu.total)) : geral.vendas + (geral.vendas === 1 ? ' venda' : ' vendas');
     $('kLivros').textContent = geral.livros;
     $('kTicket').textContent = fu.livros ? t.livros + ' nas igrejas · ' + fu.livros + ' funcionários' : (t.vendas ? 'média ' + (t.livros / t.vendas).toFixed(1).replace('.', ',') + ' livro(s) por venda' : '');
