@@ -46,6 +46,9 @@ function doGet(e) {
   }
 }
 
+var ACOES_QUE_GRAVAM = { venda: 1, lote: 1, cancelar: 1, adminMovimento: 1, adminExcluirMov: 1, adminCancelar: 1,
+  adminNovoCodigo: 1, adminDefinirCodigo: 1, adminNovaFilial: 1, adminAtivarFilial: 1 };
+
 function doPost(e) {
   var body = {};
   try {
@@ -53,13 +56,18 @@ function doPost(e) {
   } catch (err) {
     return json_({ ok: false, erro: 'JSON inválido' });
   }
-  var lock = LockService.getScriptLock();
+  // Consultas rodam livres; só o que grava na planilha entra na fila (um de cada vez)
+  var lock = null;
   try {
-    lock.waitLock(20000);
     checarChave_(body.chave);
+    if (ACOES_QUE_GRAVAM[body.action]) {
+      lock = LockService.getScriptLock();
+      if (!lock.tryLock(25000)) { lock = null; return json_({ ok: false, erro: 'OCUPADO', tentarDeNovo: true }); }
+    }
     switch (body.action) {
       case 'loginFilial': checarFilial_(body.filial, body.codigo); return json_({ ok: true });
-      case 'venda': checarFilial_(body.venda && body.venda.filial, body.codigo); return json_(registrarVenda_(body.venda));
+      case 'venda': return json_(registrarLote_([{ tipo: 'venda', venda: body.venda, codigo: body.codigo }]).resultados[0]);
+      case 'lote': return json_(registrarLote_(body.itens || []));
       case 'cancelar': checarFilial_(body.filial, body.codigo); return json_(cancelarVenda_(body.id, body.por, body.motivo, false, body.filial));
       case 'resumoFilial': checarFilial_(body.filial, body.codigo); return json_(resumoFilial_(body.filial, body.data));
       case 'adminLogin': checarPin_(body.pin); return json_({ ok: true });
@@ -74,25 +82,23 @@ function doPost(e) {
       default: return json_({ ok: false, erro: 'Ação desconhecida' });
     }
   } catch (err) {
-    return json_({ ok: false, erro: String(err.message || err) });
+    var msg = String(err.message || err);
+    // Limites momentâneos do Google: o app tenta de novo sozinho
+    var temporario = /too many|demasiad|muitas vezes|Service invoked|timed out|tempo limite|Lock|Serviço indisponível|unavailable|try again/i.test(msg);
+    return json_({ ok: false, erro: msg, tentarDeNovo: temporario });
   } finally {
-    try { lock.releaseLock(); } catch (x) {}
+    if (lock) { try { SpreadsheetApp.flush(); lock.releaseLock(); } catch (x) {} }
   }
 }
 
 /* ---------------- Vendas ---------------- */
-function registrarVenda_(v) {
+/** Monta as linhas de uma venda (sem gravar). Devolve null se o ID já existe. */
+function linhasVenda_(v, ids) {
   if (!v || !v.id) throw new Error('Venda sem ID');
   if (!v.filial) throw new Error('Filial não informada');
   if (!v.vendedor) throw new Error('Nome de quem vendeu não informado');
   if (!v.itens || !v.itens.length) throw new Error('Venda sem itens');
-  var sh = aba_(ABAS.VENDAS);
-
-  // Idempotente: se o ID já existe, não grava de novo (reenvio da fila offline)
-  if (sh.getLastRow() > 1) {
-    var achou = sh.getRange(2, 1, sh.getLastRow() - 1, 1).createTextFinder(String(v.id)).matchEntireCell(true).findNext();
-    if (achou) return { ok: true, id: v.id, duplicada: true };
-  }
+  if (ids[String(v.id)]) return null; // reenvio da fila offline: já gravada
 
   var produtos = mapaProdutos_();
   var quando = v.quando ? new Date(v.quando) : new Date();
@@ -118,8 +124,54 @@ function registrarVenda_(v) {
     linhas[0][11] = Number(v.recebido);
     linhas[0][12] = arred_(Number(v.recebido) - totalVenda);
   }
-  sh.getRange(sh.getLastRow() + 1, 1, linhas.length, linhas[0].length).setValues(linhas);
-  return { ok: true, id: v.id, total: totalVenda };
+  return { linhas: linhas, total: totalVenda };
+}
+
+/** IDs de venda já gravados (lidos uma vez por pedido) */
+function idsVendas_() {
+  return memo_('ids', function () {
+    var sh = aba_(ABAS.VENDAS), m = {};
+    if (sh.getLastRow() > 1) sh.getRange(2, 1, sh.getLastRow() - 1, 1).getValues().forEach(function (r) { if (r[0] !== '') m[String(r[0])] = 1; });
+    return m;
+  });
+}
+
+/**
+ * Grava várias vendas/cancelamentos de uma vez (fila offline do caixa).
+ * As vendas são juntadas e escritas num único bloco na planilha.
+ */
+function registrarLote_(itens) {
+  var sh = aba_(ABAS.VENDAS);
+  var ids = idsVendas_();
+  var pendentes = [];
+  var resultados = [];
+  function gravar() {
+    if (!pendentes.length) return;
+    sh.getRange(sh.getLastRow() + 1, 1, pendentes.length, CAB_VENDAS.length).setValues(pendentes);
+    pendentes = [];
+    esquecer_('vendas');
+  }
+  (itens || []).slice(0, 200).forEach(function (it) {
+    try {
+      if (it.tipo === 'cancelar') {
+        gravar();
+        checarFilial_(it.filial, it.codigo);
+        resultados.push(cancelarVenda_(it.id, it.por, it.motivo, false, it.filial));
+        return;
+      }
+      var v = it.venda || {};
+      checarFilial_(v.filial, it.codigo);
+      var r = linhasVenda_(v, ids);
+      if (!r) { resultados.push({ ok: true, id: v.id, duplicada: true }); return; }
+      r.linhas.forEach(function (l) { pendentes.push(l); });
+      ids[String(v.id)] = 1;
+      resultados.push({ ok: true, id: v.id, total: r.total });
+    } catch (err) {
+      resultados.push({ ok: false, erro: String(err.message || err) });
+    }
+  });
+  gravar();
+  return { ok: true, resultados: resultados };
 }
 
 function cancelarVenda_(id, por, motivo, admin, filial) {
@@ -133,6 +185,7 @@ function cancelarVenda_(id, por, motivo, admin, filial) {
       if (!admin && filial && String(ids[i][3]) !== String(filial)) throw new Error('Esta venda é de outra filial');
       sh.getRange(i + 2, 16, 1, 3).setValues([['CANCELADA', (por || '') + (admin ? ' (admin)' : ''), motivo || '']]);
       n++;
+      esquecer_('vendas');
     }
   }
   if (!n) throw new Error('Venda não encontrada');
@@ -177,6 +230,7 @@ function registrarMovimento_(m) {
   var id = 'M' + Utilities.formatDate(quando, TZ, 'yyMMddHHmmss') + Math.floor(Math.random() * 1000);
   var filial = (tipo === 'ENTRADA' || tipo === 'AJUSTE_CENTRAL') ? 'Estoque central' : m.filial;
   aba_(ABAS.MOV).appendRow([id, quando, dia, tipo, filial, prod.codigo, prod.nome, qtd, m.responsavel || '', m.obs || '']);
+  esquecer_('movs');
   return { ok: true, id: id };
 }
 
@@ -185,7 +239,7 @@ function excluirMovimento_(id) {
   if (sh.getLastRow() < 2) throw new Error('Movimento não encontrado');
   var ids = sh.getRange(2, 1, sh.getLastRow() - 1, 1).getValues();
   for (var i = ids.length - 1; i >= 0; i--) {
-    if (String(ids[i][0]) === String(id)) { sh.deleteRow(i + 2); return { ok: true }; }
+    if (String(ids[i][0]) === String(id)) { sh.deleteRow(i + 2); esquecer_('movs'); return { ok: true }; }
   }
   throw new Error('Movimento não encontrado');
 }
@@ -269,7 +323,8 @@ function painelAdmin_(de, ate) {
 }
 
 /* ---------------- Leitura ---------------- */
-function lerVendas_() {
+function lerVendas_() { return memo_('vendas', lerVendasPlanilha_); }
+function lerVendasPlanilha_() {
   var sh = aba_(ABAS.VENDAS);
   if (sh.getLastRow() < 2) return [];
   return sh.getRange(2, 1, sh.getLastRow() - 1, CAB_VENDAS.length).getValues()
@@ -284,7 +339,8 @@ function lerVendas_() {
     });
 }
 
-function lerMovimentos_() {
+function lerMovimentos_() { return memo_('movs', lerMovimentosPlanilha_); }
+function lerMovimentosPlanilha_() {
   var sh = aba_(ABAS.MOV);
   if (sh.getLastRow() < 2) return [];
   return sh.getRange(2, 1, sh.getLastRow() - 1, CAB_MOV.length).getValues()
@@ -299,14 +355,11 @@ function lerMovimentos_() {
 }
 
 function lerFiliais_() {
-  var sh = aba_(ABAS.FILIAIS);
-  if (sh.getLastRow() < 2) return [];
-  return sh.getRange(2, 1, sh.getLastRow() - 1, 2).getValues()
-    .filter(function (r) { return String(r[0]).trim() && String(r[1]).toUpperCase() !== 'NÃO' && String(r[1]).toUpperCase() !== 'NAO'; })
-    .map(function (r) { return String(r[0]).trim(); });
+  return lerTodasFiliais_().filter(function (f) { return f.ativa; }).map(function (f) { return f.filial; });
 }
 
-function mapaProdutos_() {
+function mapaProdutos_() { return emCache_('produtos', mapaProdutosPlanilha_); }
+function mapaProdutosPlanilha_() {
   var sh = aba_(ABAS.PRODUTOS);
   var m = {};
   if (sh.getLastRow() < 2) return m;
@@ -329,7 +382,8 @@ function precoUnitario_(p, qtd) {
   return p.preco1;
 }
 
-function lerConfig_() {
+function lerConfig_() { return emCache_('config', lerConfigPlanilha_); }
+function lerConfigPlanilha_() {
   var sh = aba_(ABAS.CONFIG);
   var c = {};
   if (sh.getLastRow() < 2) return c;
@@ -357,12 +411,8 @@ function checarChave_(chave) {
 
 /** Código de acesso de cada filial (coluna C da aba Filiais) */
 function mapaCodigos_() {
-  var sh = aba_(ABAS.FILIAIS);
   var m = {};
-  if (sh.getLastRow() < 2) return m;
-  sh.getRange(2, 1, sh.getLastRow() - 1, 3).getValues().forEach(function (r) {
-    if (String(r[0]).trim()) m[String(r[0]).trim()] = String(r[2]).trim();
-  });
+  lerTodasFiliais_().forEach(function (f) { m[f.filial] = f.codigo; });
   return m;
 }
 
@@ -411,10 +461,15 @@ function gerarCodigosFaltantes() {
   sh.getRange(2, 3, v.length, 1).setNumberFormat('@');
   var out = v.map(function (r) { return [String(r[0]).trim() && !String(r[2]).trim() ? gerarCodigo_(usados) : String(r[2]).trim()]; });
   sh.getRange(2, 3, out.length, 1).setValues(out);
+  limparCache_();
 }
 
 /** Todas as filiais da aba, ativas ou não, com a linha de cada uma */
-function lerTodasFiliais_() {
+function lerTodasFiliais_(fresco) {
+  if (fresco) { limparCache_(); return lerTodasFiliaisPlanilha_(); }
+  return emCache_('filiais', lerTodasFiliaisPlanilha_);
+}
+function lerTodasFiliaisPlanilha_() {
   var sh = aba_(ABAS.FILIAIS);
   if (sh.getLastRow() < 2) return [];
   return sh.getRange(2, 1, sh.getLastRow() - 1, 3).getValues().map(function (r, i) {
@@ -424,7 +479,7 @@ function lerTodasFiliais_() {
 }
 
 function acharFilial_(filial) {
-  var f = lerTodasFiliais_().filter(function (x) { return x.filial === String(filial || '').trim(); })[0];
+  var f = lerTodasFiliais_(true).filter(function (x) { return x.filial === String(filial || '').trim(); })[0];
   if (!f) throw new Error('Igreja não encontrada');
   return f;
 }
@@ -436,13 +491,14 @@ function definirCodigo_(filial, codigo) {
   var outra = lerTodasFiliais_().filter(function (x) { return x.codigo === codigo && x.filial !== f.filial; })[0];
   if (outra) throw new Error('Esse código já é usado por ' + outra.filial);
   aba_(ABAS.FILIAIS).getRange(f.linha, 3).setNumberFormat('@').setValue(codigo);
+  limparCache_();
   return { ok: true, filial: f.filial, codigo: codigo };
 }
 
 function novaFilial_(nome) {
   nome = String(nome || '').trim().replace(/\s+/g, ' ');
   if (nome.length < 2) throw new Error('Digite o nome da igreja');
-  var todas = lerTodasFiliais_();
+  var todas = lerTodasFiliais_(true);
   if (todas.some(function (x) { return x.filial.toLowerCase() === nome.toLowerCase(); })) throw new Error('Essa igreja já existe');
   var usados = {};
   todas.forEach(function (x) { if (x.codigo) usados[x.codigo] = 1; });
@@ -451,6 +507,7 @@ function novaFilial_(nome) {
   var linha = sh.getLastRow() + 1;
   sh.getRange(linha, 3).setNumberFormat('@');
   sh.getRange(linha, 1, 1, 3).setValues([[nome, 'SIM', c]]);
+  limparCache_();
   atualizarResumo();
   return { ok: true, filial: nome, codigo: c };
 }
@@ -458,6 +515,7 @@ function novaFilial_(nome) {
 function ativarFilial_(filial, ativa) {
   var f = acharFilial_(filial);
   aba_(ABAS.FILIAIS).getRange(f.linha, 2).setValue(ativa ? 'SIM' : 'NÃO');
+  limparCache_();
   atualizarResumo();
   return { ok: true, filial: f.filial, ativa: !!ativa };
 }
@@ -471,6 +529,7 @@ function novoCodigo_(filial) {
     if (String(v[i][0]).trim() === String(filial).trim()) {
       var c = gerarCodigo_(usados);
       sh.getRange(i + 2, 3).setNumberFormat('@').setValue(c);
+      limparCache_();
       return { ok: true, filial: filial, codigo: c };
     }
   }
@@ -486,6 +545,7 @@ function checarPin_(pin) {
 
 /* ---------------- Preparar planilha ---------------- */
 function setup() {
+  limparCache_();
   var ss = planilha_();
   ss.setSpreadsheetTimeZone(TZ);
   cabecalho_(aba_(ABAS.VENDAS), CAB_VENDAS);
@@ -562,6 +622,34 @@ function atualizarResumo() {
   d.getRange('A3').setFormula("=IFERROR(QUERY(Vendas!A:P,\"select C, sum(J) where P <> 'CANCELADA' and C is not null group by C pivot D order by C desc label C 'Data'\",1),\"Sem vendas ainda\")");
   d.getRange('B4:Z').setNumberFormat('"R$" #,##0.00');
   d.getRange('A4:A').setNumberFormat('dd/MM/yyyy');
+}
+
+/* ---------------- Memória e cache ---------------- */
+/** Memória de um único pedido: cada aba é lida no máximo uma vez */
+var MEMO_ = {};
+function memo_(k, fn) { if (!(k in MEMO_)) MEMO_[k] = fn(); return MEMO_[k]; }
+function esquecer_(k) { delete MEMO_[k]; }
+
+/**
+ * Cache compartilhado (3 minutos) para configurações, produtos e filiais.
+ * Alterações feitas pelo Admin limpam o cache na hora; edições feitas direto na planilha
+ * aparecem em até 3 minutos.
+ */
+var CACHE_SEG = 180;
+var CHAVES_CACHE = ['config', 'produtos', 'filiais'];
+function emCache_(k, fn) {
+  return memo_('c_' + k, function () {
+    var c = CacheService.getScriptCache();
+    var v = c.get('pdv_' + k);
+    if (v) { try { return JSON.parse(v); } catch (e) {} }
+    var r = fn();
+    try { c.put('pdv_' + k, JSON.stringify(r), CACHE_SEG); } catch (e) {}
+    return r;
+  });
+}
+function limparCache_() {
+  try { CacheService.getScriptCache().removeAll(CHAVES_CACHE.map(function (k) { return 'pdv_' + k; })); } catch (e) {}
+  CHAVES_CACHE.forEach(function (k) { esquecer_('c_' + k); });
 }
 
 /* ---------------- Utilitários ---------------- */

@@ -30,9 +30,14 @@
     if (!url()) throw new Error('SEM_SERVIDOR');
     body = Object.assign({ chave: chave() }, body);
     // text/plain evita a verificação CORS extra (preflight) do Apps Script
-    var r = await comTempo(fetch(url(), { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body) }), 25000);
-    var j = await r.json();
-    if (!j.ok) { var e = new Error(j.erro || 'Erro no servidor'); e.servidor = true; throw e; }
+    var r = await comTempo(fetch(url(), { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body) }), 40000);
+    var j;
+    try { j = await r.json(); } catch (x) { throw new Error('Servidor ocupado'); } // página de erro do Google = momentâneo
+    if (!j.ok) {
+      var e = new Error(j.erro === 'OCUPADO' ? 'Servidor ocupado' : (j.erro || 'Erro no servidor'));
+      if (!j.tentarDeNovo) e.servidor = true; // erros momentâneos são tratados como falta de internet: tenta de novo sozinho
+      throw e;
+    }
     return j;
   }
 
@@ -125,6 +130,17 @@
   atualizarBotoes();
 
   if ('serviceWorker' in navigator) {
+    var tinhaVersao = !!navigator.serviceWorker.controller;
     window.addEventListener('load', function () { navigator.serviceWorker.register('sw.js').catch(function () {}); });
+    // Quando uma versão nova do app fica pronta, oferece recarregar (sem interromper uma venda)
+    navigator.serviceWorker.addEventListener('controllerchange', function () {
+      if (!tinhaVersao || document.getElementById('barraAtualizar')) return;
+      var b = document.createElement('button');
+      b.id = 'barraAtualizar'; b.type = 'button';
+      b.textContent = 'Nova versão do app pronta · toque para atualizar';
+      b.style.cssText = 'position:fixed;top:calc(env(safe-area-inset-top) + 8px);left:50%;transform:translateX(-50%);z-index:70;background:#111;color:#fff;border:0;border-radius:999px;padding:10px 16px;font:600 14px Inter,system-ui,sans-serif;box-shadow:0 6px 20px rgba(0,0,0,.2)';
+      b.onclick = function () { location.reload(); };
+      document.body.appendChild(b);
+    });
   }
 })();

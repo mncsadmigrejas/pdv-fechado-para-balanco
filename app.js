@@ -263,30 +263,59 @@
   }
   $('lblSinc').onclick = function () { sincronizar(true); };
 
+  var esperaSinc = 0, proximaSinc = 0;
+  function codigoDo(item) {
+    var fil = item.tipo === 'venda' ? item.venda.filial : item.filial;
+    return item.codigo || codigosSalvos()[fil] || (sessao && sessao.filial === fil ? sessao.codigo : '');
+  }
   async function sincronizar(manual) {
     if (sincronizando || !API.url()) { atualizarSinc(); return; }
+    if (!manual && Date.now() < proximaSinc) { atualizarSinc(true); return; }
     sincronizando = true; atualizarSinc();
     var erroRede = false;
     try {
-      var fila = ls.get('pdv_fila', []);
-      while (fila.length) {
-        var item = fila[0];
-        try {
-          var fil = item.tipo === 'venda' ? item.venda.filial : item.filial;
-          var cod = item.codigo || codigosSalvos()[fil] || (sessao && sessao.filial === fil ? sessao.codigo : '');
-          if (item.tipo === 'venda') await API.post({ action: 'venda', venda: item.venda, codigo: cod });
-          else if (item.tipo === 'cancelar') await API.post({ action: 'cancelar', id: item.id, por: item.por, motivo: item.motivo, filial: fil, codigo: cod });
-          marcarSinc(item);
-          fila.shift(); ls.set('pdv_fila', fila);
-        } catch (e) {
-          if (e.servidor && /não encontrada/i.test(e.message) && item.tipo === 'cancelar') { fila.shift(); ls.set('pdv_fila', fila); continue; }
-          if (e.servidor && ehErroCodigo(e)) { sincronizando = false; pedirNovoCodigo(fil, msgErro(e)); return; }
-          if (e.servidor) API.toast('Planilha recusou: ' + msgErro(e), 'erro');
-          erroRede = !e.servidor;
+      while (true) {
+        var fila = ls.get('pdv_fila', []);
+        if (!fila.length) break;
+        // Envia em pacotes de até 50 (uma única chamada ao servidor)
+        var pacote = fila.slice(0, 50);
+        var itens = pacote.map(function (it) {
+          var fil = it.tipo === 'venda' ? it.venda.filial : it.filial;
+          return it.tipo === 'venda' ? { tipo: 'venda', venda: it.venda, codigo: codigoDo(it) }
+            : { tipo: 'cancelar', id: it.id, por: it.por, motivo: it.motivo, filial: fil, codigo: codigoDo(it) };
+        });
+        var resp;
+        try { resp = await API.post({ action: 'lote', itens: itens }); }
+        catch (e) {
+          if (e.servidor) { API.toast('Planilha recusou: ' + msgErro(e), 'erro'); }
+          else {
+            erroRede = true;
+            // espera crescente entre tentativas (5s, 10s, 20s... até 2 min) com um sorteio para os caixas não baterem juntos
+            esperaSinc = Math.min(esperaSinc ? esperaSinc * 2 : 5000, 120000);
+            proximaSinc = Date.now() + esperaSinc * (0.7 + Math.random() * 0.6);
+            setTimeout(function () { sincronizar(); }, proximaSinc - Date.now() + 50);
+          }
           break;
         }
+        esperaSinc = 0; proximaSinc = 0;
+        var enviados = {}, parar = false, erroCodigo = null;
+        resp.resultados.forEach(function (r, k) {
+          var it = pacote[k];
+          if (r && r.ok) { enviados[k] = 1; marcarSinc(it); return; }
+          var msg = String((r && r.erro) || '');
+          if (it.tipo === 'cancelar' && /não encontrada/i.test(msg)) { enviados[k] = 1; return; }
+          if (/^CODIGO:/.test(msg)) { erroCodigo = erroCodigo || { fil: it.tipo === 'venda' ? it.venda.filial : it.filial, msg: msg.replace(/^CODIGO:\s*/, '') }; }
+          else API.toast('Planilha recusou uma venda: ' + msg, 'erro');
+          parar = true;
+        });
+        // Remove da fila só o que foi aceito (a fila pode ter crescido durante o envio)
+        var ids = pacote.filter(function (_, k) { return enviados[k]; });
+        var atual = ls.get('pdv_fila', []).filter(function (it) { return ids.indexOf(it) < 0 && !ids.some(function (x) { return JSON.stringify(x) === JSON.stringify(it); }); });
+        ls.set('pdv_fila', atual);
+        if (erroCodigo) { sincronizando = false; pedirNovoCodigo(erroCodigo.fil, erroCodigo.msg); return; }
+        if (parar) break;
       }
-      if (manual && !fila.length) API.toast('Tudo enviado para a planilha', 'ok');
+      if (manual && !ls.get('pdv_fila', []).length) API.toast('Tudo enviado para a planilha', 'ok');
     } finally {
       sincronizando = false; atualizarSinc(erroRede);
     }
@@ -297,7 +326,7 @@
     h.forEach(function (x) { if (x.id === item.venda.id) x.sinc = true; });
     ls.set('pdv_hist', h);
   }
-  window.addEventListener('online', function () { sincronizar(); });
+  window.addEventListener('online', function () { esperaSinc = 0; proximaSinc = 0; sincronizar(); });
   setInterval(function () { if (ls.get('pdv_fila', []).length) sincronizar(); }, 30000);
 
   async function carregarConfig(avisar) {
