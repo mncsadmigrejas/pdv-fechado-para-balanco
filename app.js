@@ -14,6 +14,7 @@
   var carrinho = {};
   var pagamento = '';
   var parcelas = 1;
+  var dividir = false, pag2 = '';
   var sincronizando = false;
   var dispositivo = ls.get('pdv_disp', null);
   if (!dispositivo) { dispositivo = 'D' + Math.random().toString(36).slice(2, 7).toUpperCase(); ls.set('pdv_disp', dispositivo); }
@@ -108,7 +109,7 @@
     carrinho = {};
     var ps = produtosAtivos();
     ps.forEach(function (p) { carrinho[p.codigo] = ps.length === 1 ? 1 : 0; });
-    pagamento = ''; parcelas = 1;
+    pagamento = ''; parcelas = 1; dividir = false; pag2 = ''; $('inpValor1').value = '';
     $('inpRecebido').value = ''; $('inpCliente').value = ''; $('inpTel').value = '';
     $('detCliente').open = false;
     montarProdutos(); montarPagamentos(); calcular(); avisos();
@@ -142,8 +143,49 @@
       return '<button class="pag" data-pag="' + esc(p) + '">' + icone(p) + '<span>' + esc(p) + '</span></button>';
     }).join('');
     document.querySelectorAll('[data-pag]').forEach(function (b) {
-      b.onclick = function () { pagamento = b.dataset.pag; parcelas = 1; calcular(); if (ehDinheiro()) setTimeout(function () { $('inpRecebido').focus(); }, 50); };
+      b.onclick = function () {
+        pagamento = b.dataset.pag; parcelas = 1; if (pag2 === pagamento) pag2 = '';
+        calcular();
+        if (dividir) setTimeout(function () { $('inpValor1').focus(); }, 50);
+        else if (ehDinheiro()) setTimeout(function () { $('inpRecebido').focus(); }, 50);
+      };
     });
+  }
+  $('btnDividir').onclick = function () {
+    dividir = !dividir; pag2 = ''; $('inpValor1').value = ''; parcelas = 1; calcular();
+    if (dividir) $('boxDividir').scrollIntoView({ behavior: 'smooth', block: 'center' });
+  };
+  $('inpValor1').addEventListener('input', function () { parcelas = 1; calcular(); });
+  /** Valores do pagamento dividido: [valor da 1ª forma, valor da 2ª forma] */
+  function valoresDivididos(total) {
+    var v1 = Math.round(parseValor($('inpValor1').value) * 100) / 100;
+    return [v1, Math.round((total - v1) * 100) / 100];
+  }
+  /** Texto final da forma de pagamento (simples ou dividido) */
+  function pagamentoFinal(total) {
+    if (!dividir) return pagamento;
+    var v = valoresDivididos(total);
+    return API.textoDividido(pagamento, v[0], pag2, v[1]);
+  }
+  /** Valor que vai no crédito (para a regra de parcelas) */
+  function valorNoCredito(total) {
+    if (!dividir) return total;
+    var v = valoresDivididos(total);
+    if (API.ehCredito(pagamento)) return v[0];
+    if (API.ehCredito(pag2)) return v[1];
+    return 0;
+  }
+  function montarDividir(total) {
+    $('btnDividir').textContent = dividir ? 'Voltar para uma forma de pagamento' : 'Dividir em 2 formas de pagamento';
+    $('boxDividir').classList.toggle('oculto', !dividir);
+    if (!dividir) return;
+    $('lblForma1').textContent = '1ª forma: ' + (pagamento || '—');
+    var v = valoresDivididos(total);
+    $('lblValor2').textContent = v[0] > 0 && v[1] > 0 ? brl(v[1]) : '—';
+    $('pagamentos2').innerHTML = (cfg.pagamentos || PAD.pagamentos).filter(function (p) { return p !== pagamento; }).map(function (p) {
+      return '<button class="pag' + (p === pag2 ? ' sel' : '') + '" type="button" data-pag2="' + esc(p) + '"><span>' + esc(p) + '</span></button>';
+    }).join('');
+    document.querySelectorAll('[data-pag2]').forEach(function (b) { b.onclick = function () { pag2 = b.dataset.pag2; parcelas = 1; calcular(); }; });
   }
   function ehDinheiro() { return pagamento.toLowerCase().indexOf('dinheiro') >= 0; }
 
@@ -174,8 +216,8 @@
     $('lblEco').textContent = cheio - total > 0.004 ? 'Promoção: economia de ' + brl(cheio - total) : '';
 
     document.querySelectorAll('[data-pag]').forEach(function (b) { b.classList.toggle('sel', b.dataset.pag === pagamento); });
-    $('boxTroco').classList.toggle('oculto', !ehDinheiro());
-    if (ehDinheiro()) {
+    $('boxTroco').classList.toggle('oculto', !ehDinheiro() || dividir);
+    if (ehDinheiro() && !dividir) {
       var notas = [], base = [20, 50, 100, 150, 200, 300];
       if (total > 0) notas.push(total);
       base.forEach(function (n) { if (n > total && notas.length < 5) notas.push(n); });
@@ -183,13 +225,14 @@
       document.querySelectorAll('[data-nota]').forEach(function (b) { b.onclick = function () { $('inpRecebido').value = Number(b.dataset.nota).toFixed(2).replace('.', ','); troco(); }; });
       troco();
     }
-    montarParcelas(total);
+    montarDividir(total);
+    montarParcelas(valorNoCredito(total));
     $('btnFinalizar').disabled = !(total > 0);
     return total;
   }
   function faixasParcelas() { return API.lerFaixas(cfg.parcelamento || PAD.parcelamento); }
   function montarParcelas(total) {
-    var credito = API.ehCredito(pagamento);
+    var credito = dividir ? (API.ehCredito(pagamento) || API.ehCredito(pag2)) && total > 0 : API.ehCredito(pagamento);
     $('boxParcelas').classList.toggle('oculto', !credito);
     if (!credito) { parcelas = 1; return; }
     var faixas = faixasParcelas(), max = API.maxParcelas(total, faixas), topo = faixas[faixas.length - 1][1];
@@ -238,12 +281,18 @@
     var total = calcular();
     if (!itens.length) return API.toast('Escolha a quantidade', 'erro');
     if (!pagamento) { API.toast('Escolha a forma de pagamento', 'erro'); $('pagamentos').scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
-    var recebido = ehDinheiro() ? parseValor($('inpRecebido').value) : 0;
+    if (dividir) {
+      var vd = valoresDivididos(total);
+      if (!pag2) return API.toast('Escolha a 2ª forma de pagamento', 'erro');
+      if (!(vd[0] > 0) || !(vd[1] > 0)) return API.toast('O valor da 1ª forma precisa ser maior que zero e menor que ' + brl(total), 'erro');
+    }
+    var pagFinal = pagamentoFinal(total);
+    var recebido = !dividir && ehDinheiro() ? parseValor($('inpRecebido').value) : 0;
     if (recebido && recebido + 0.004 < total) return API.toast('Valor recebido menor que o total', 'erro');
 
     var linhas = itens.map(function (i) { return '<dt>' + i.qtd + '× ' + esc(i.nome) + '<br><small>' + brl(i.unit) + ' cada</small></dt><dd class="mono">' + brl(i.total) + '</dd>'; }).join('');
     abrirModal('<div class="recibo"><span class="sobre">Confirme a venda</span><h2 class="titulo" style="margin-top:6px">' + brl(total) + '</h2>' +
-      '<dl>' + linhas + '<dt>Pagamento</dt><dd>' + textoPagamento(pagamento, parcelas, total) + '</dd>' +
+      '<dl>' + linhas + '<dt>Pagamento</dt><dd>' + textoPagamento(pagFinal, parcelas, valorNoCredito(total)) + '</dd>' +
       (recebido ? '<dt>Recebido</dt><dd class="mono">' + brl(recebido) + '</dd><dt>Troco</dt><dd class="mono">' + brl(recebido - total) + '</dd>' : '') +
       ($('inpCliente').value.trim() ? '<dt>Cliente</dt><dd>' + esc($('inpCliente').value.trim()) + '</dd>' : '') +
       '</dl><div class="grid2"><button class="btn claro" data-fechar>Voltar</button><button class="btn vermelho" id="btnConfirmar">Confirmar</button></div></div>');
@@ -255,19 +304,19 @@
         id: 'V' + agora.getTime().toString(36).toUpperCase() + Math.random().toString(36).slice(2, 5).toUpperCase(),
         quando: agora.toISOString(), filial: sessao.filial, vendedor: sessao.vendedor,
         itens: itens.map(function (i) { return { codigo: i.codigo, qtd: i.qtd }; }),
-        pagamento: pagamento, parcelas: API.ehCredito(pagamento) ? parcelas : '', recebido: recebido || '', cliente: $('inpCliente').value.trim(), telefone: $('inpTel').value.trim(),
+        pagamento: pagFinal, parcelas: API.ehCredito(pagFinal) ? parcelas : '', recebido: recebido || '', cliente: $('inpCliente').value.trim(), telefone: $('inpTel').value.trim(),
         dispositivo: dispositivo
       };
       var hist = ls.get('pdv_hist', []);
       hist.push({ id: venda.id, quando: venda.quando, data: API.hojeISO(agora), filial: venda.filial, vendedor: venda.vendedor,
-        qtd: itens.reduce(function (a, i) { return a + i.qtd; }, 0), total: total, pagamento: pagamento, parcelas: venda.parcelas, cliente: venda.cliente, status: 'OK', sinc: false });
+        qtd: itens.reduce(function (a, i) { return a + i.qtd; }, 0), total: total, pagamento: pagFinal, parcelas: venda.parcelas, cliente: venda.cliente, status: 'OK', sinc: false });
       ls.set('pdv_hist', hist.slice(-500));
       var fila = ls.get('pdv_fila', []); fila.push({ tipo: 'venda', venda: venda, codigo: sessao.codigo }); ls.set('pdv_fila', fila);
       if (cfg.saldos && typeof cfg.saldos[sessao.filial] === 'number') { cfg.saldos[sessao.filial] -= hist[hist.length - 1].qtd; ls.set('pdv_config', cfg); }
 
       abrirModal('<div class="recibo"><div class="check"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3"><path d="M5 12l5 5 9-10"/></svg></div>' +
         '<h2 class="titulo">Venda registrada</h2><p class="pequeno mono">Nº ' + venda.id + '</p>' +
-        '<dl><dt>Total</dt><dd class="mono">' + brl(total) + '</dd><dt>Pagamento</dt><dd>' + textoPagamento(pagamento, venda.parcelas, total) + '</dd>' +
+        '<dl><dt>Total</dt><dd class="mono">' + brl(total) + '</dd><dt>Pagamento</dt><dd>' + textoPagamento(pagFinal, venda.parcelas, valorNoCredito(total)) + '</dd>' +
         (recebido ? '<dt>Troco</dt><dd class="mono">' + brl(recebido - total) + '</dd>' : '') + '</dl>' +
         '<button class="btn vermelho bloco" id="btnNova">Nova venda</button></div>');
       $('btnNova').onclick = function () { fecharModal(); novaVenda(); window.scrollTo({ top: 0, behavior: 'smooth' }); };
@@ -415,6 +464,7 @@
     $('kLivros').textContent = r.livros;
     $('kVendas').textContent = r.vendas + (r.vendas === 1 ? ' venda' : ' vendas') + ' · ' + fonte;
     $('kSaldo').textContent = typeof r.saldo === 'number' ? r.saldo : '—';
+    r.porPagamento = API.somarPorForma(r.porPagamento);
     var pags = Object.keys(r.porPagamento);
     $('listaPag').innerHTML = pags.length ? pags.map(function (p) { return '<li><div class="info"><b>' + esc(p) + '</b></div><div class="valor mono">' + brl(r.porPagamento[p]) + '</div></li>'; }).join('') : '<li class="vazio">Nenhuma venda hoje ainda.</li>';
     $('listaVendas').innerHTML = r.lista.length ? r.lista.map(function (v) {

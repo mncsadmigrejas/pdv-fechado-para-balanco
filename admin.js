@@ -91,6 +91,9 @@
   function render() {
     var d = dados, t = d.totais;
     var fu = d.funcionarios || { total: 0, livros: 0, vendas: 0, lista: [], porPagamento: {} };
+    // Pagamentos divididos ("Dinheiro R$ 50,00 + Cartão de crédito R$ 19,90") entram em cada forma pelo seu valor
+    t.porPagamento = API.somarPorForma(t.porPagamento); fu.porPagamento = API.somarPorForma(fu.porPagamento || {});
+    d.filiais.forEach(function (f) { f.porPagamento = API.somarPorForma(f.porPagamento); });
     // Totais gerais = igrejas + funcionários
     var geral = { total: Math.round((t.total + fu.total) * 100) / 100, livros: t.livros + fu.livros, vendas: t.vendas + fu.vendas, porPagamento: {} };
     [t.porPagamento, fu.porPagamento || {}].forEach(function (pp) { Object.keys(pp).forEach(function (k) { geral.porPagamento[k] = Math.round(((geral.porPagamento[k] || 0) + pp[k]) * 100) / 100; }); });

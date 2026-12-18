@@ -74,6 +74,14 @@
       <div class="card">
         <h2>Forma de pagamento</h2>
         <div class="pagamentos" id="pagamentos"></div>
+        <button type="button" class="link" id="btnDividir" style="margin-top:12px;font-size:14px">Dividir em 2 formas de pagamento</button>
+        <div class="troco oculto" id="boxDividir">
+          <div class="linha" style="margin-top:0"><span id="lblForma1">1ª forma</span><span class="pequeno">escolha acima</span></div>
+          <label class="campo" style="margin:8px 0 0"><span>Valor pago na 1ª forma</span>
+            <input id="inpValor1" class="input mono" inputmode="decimal" placeholder="0,00"></label>
+          <div class="linha"><span>2ª forma</span><span class="mono" id="lblValor2">—</span></div>
+          <div class="pagamentos" id="pagamentos2" style="margin-top:8px"></div>
+        </div>
         <div class="troco oculto" id="boxParcelas">
           <div class="linha" style="margin-top:0"><span>Parcelamento</span><span class="pequeno" id="lblRegraParc"></span></div>
           <div class="parcelas" id="parcelas"></div>

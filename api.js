@@ -65,6 +65,7 @@
 
   window.API = { url: url, chave: chave, get: get, post: post, brl: brl, hojeISO: hojeISO, precoUnit: precoUnit, esc: esc, toast: toast,
     lerFaixas: lerFaixas, maxParcelas: maxParcelas, ehCredito: ehCredito,
+    textoDividido: textoDividido, partesPagamento: partesPagamento, somarPorForma: somarPorForma, valorBR: valorBR,
     configurar: function (u, k) { localStorage.setItem('pdv_api', u.trim()); if (k != null) localStorage.setItem('pdv_chave', k.trim()); } };
 
   /* ---------- Zoom travado (o iPhone ignora o user-scalable=no) ---------- */
@@ -101,6 +102,28 @@
     return n;
   }
   function ehCredito(p) { return /cr[eé]dito/i.test(String(p || '')); }
+
+  /* ---------- Pagamento dividido em 2 formas ----------
+   * Gravado como texto: "Dinheiro R$ 50,00 + Cartão de crédito R$ 19,90"
+   * (o servidor guarda o texto como está; os totais por forma separam os valores) */
+  function textoDividido(f1, v1, f2, v2) { return f1 + ' ' + brl(v1) + ' + ' + f2 + ' ' + brl(v2); }
+  function valorBR(s) { return Number(String(s).replace(/[^\d,]/g, '').replace(',', '.')) || 0; }
+  function partesPagamento(pag) {
+    var m = String(pag || '').match(/^(.+?)\s+R\$\s*([\d.]+,\d{2})\s+\+\s+(.+?)\s+R\$\s*([\d.]+,\d{2})$/);
+    if (!m) return null;
+    return [[m[1].trim(), valorBR(m[2])], [m[3].trim(), valorBR(m[4])]];
+  }
+  /** Recebe {forma: valor} (formas podem ser divididas) e devolve o total por forma simples */
+  function somarPorForma(obj) {
+    var out = {};
+    Object.keys(obj || {}).forEach(function (k) {
+      var v = Number(obj[k]) || 0, p = partesPagamento(k);
+      if (!p) { out[k] = Math.round(((out[k] || 0) + v) * 100) / 100; return; }
+      var soma = p[0][1] + p[1][1] || 1;
+      p.forEach(function (x) { out[x[0]] = Math.round(((out[x[0]] || 0) + v * x[1] / soma) * 100) / 100; });
+    });
+    return out;
+  }
 
   /* ---------- Instalar na tela de início ---------- */
   var promptInstalar = null;
