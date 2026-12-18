@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>Admin · Fechado Para Balanço</title>
 <meta name="theme-color" content="#ffffff">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -20,7 +20,7 @@
   .periodo { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
   .periodo button { border: 1.5px solid #d9d9d9; background: #fff; border-radius: 999px; padding: 7px 13px; font-weight: 600; font-size: 14px; }
   .periodo button.on { background: var(--preto); color: #fff; border-color: var(--preto); }
-  .periodo input { border: 1.5px solid #d9d9d9; border-radius: 10px; padding: 6px 8px; font-size: 14px; }
+  .periodo input { border: 1.5px solid #d9d9d9; border-radius: 10px; padding: 6px 8px; font-size: 16px; }
   .cabeca { display: flex; align-items: end; gap: 14px; flex-wrap: wrap; margin: 6px 0 16px; }
   .cabeca .titulo { font-size: 40px; }
   .tipo-btns { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-bottom: 14px; }
@@ -111,7 +111,7 @@
 
     <div class="card" id="cardIgrejas">
       <div class="linha-flex" style="margin-bottom:6px"><h2 style="margin:0">Igrejas e códigos de acesso</h2><span class="spacer"></span>
-        <input id="buscaIgreja" class="input" placeholder="Buscar igreja" style="width:180px;padding:8px 12px;font-size:14px">
+        <input id="buscaIgreja" class="input" placeholder="Buscar igreja" style="width:180px;padding:8px 12px;font-size:16px">
         <button class="btn vermelho peq" id="btnNovaIgreja">+ Nova igreja</button></div>
       <p class="pequeno" style="margin:0 0 6px">Toque numa igreja para enviar o código pelo WhatsApp, trocar o código ou desativar.</p>
       <ul class="lista" id="listaCodigos"></ul>
@@ -120,7 +120,7 @@
     <div class="grid-2col" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:14px">
       <div class="card">
         <div class="linha-flex" style="margin-bottom:4px"><h2 style="margin:0">Vendas</h2><span class="spacer"></span>
-          <select id="fFilial" class="input" style="width:auto;padding:7px 10px;font-size:14px"><option value="">Todas as filiais</option></select></div>
+          <select id="fFilial" class="input" style="width:auto;padding:7px 10px;font-size:16px"><option value="">Todas as filiais</option></select></div>
         <ul class="lista" id="listaVendas"></ul>
       </div>
       <div class="card">

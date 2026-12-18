@@ -64,7 +64,43 @@
   }
 
   window.API = { url: url, chave: chave, get: get, post: post, brl: brl, hojeISO: hojeISO, precoUnit: precoUnit, esc: esc, toast: toast,
+    lerFaixas: lerFaixas, maxParcelas: maxParcelas, ehCredito: ehCredito,
     configurar: function (u, k) { localStorage.setItem('pdv_api', u.trim()); if (k != null) localStorage.setItem('pdv_chave', k.trim()); } };
+
+  /* ---------- Zoom travado (o iPhone ignora o user-scalable=no) ---------- */
+  ['gesturestart', 'gesturechange', 'gestureend'].forEach(function (ev) {
+    document.addEventListener(ev, function (e) { e.preventDefault(); }, { passive: false });
+  });
+  document.addEventListener('touchmove', function (e) { if (e.touches && e.touches.length > 1) e.preventDefault(); }, { passive: false });
+  var ultimoToque = 0;
+  document.addEventListener('touchend', function (e) {
+    var agora = Date.now();
+    if (agora - ultimoToque < 320 && !(e.target.closest && e.target.closest('input, textarea, select'))) e.preventDefault();
+    ultimoToque = agora;
+  }, { passive: false });
+  // No computador: Ctrl + rodinha do mouse e Ctrl +/-
+  window.addEventListener('wheel', function (e) { if (e.ctrlKey) e.preventDefault(); }, { passive: false });
+  window.addEventListener('keydown', function (e) {
+    if ((e.ctrlKey || e.metaKey) && ['+', '-', '=', '0'].indexOf(e.key) >= 0) e.preventDefault();
+  });
+
+  /* ---------- Parcelamento no crédito ---------- */
+  // Regra padrão: a partir de R$ 100 até 2x, R$ 150 até 3x, R$ 200 até 4x, R$ 500 até 6x (pode ser trocada na aba Config)
+  var FAIXAS_PARCELAS_PADRAO = [[100, 2], [150, 3], [200, 4], [500, 6]];
+  function lerFaixas(txt) {
+    if (!txt) return FAIXAS_PARCELAS_PADRAO;
+    var f = String(txt).split(/[,;]/).map(function (p) {
+      var m = p.replace(/R\$|\s/g, '').replace(',', '.').split(/[:=x]/i);
+      return [Number(m[0]), parseInt(m[1], 10)];
+    }).filter(function (x) { return x[0] > 0 && x[1] > 1; }).sort(function (a, b) { return a[0] - b[0]; });
+    return f.length ? f : FAIXAS_PARCELAS_PADRAO;
+  }
+  function maxParcelas(total, faixas) {
+    var n = 1;
+    (faixas || FAIXAS_PARCELAS_PADRAO).forEach(function (f) { if (total + 0.004 >= f[0]) n = Math.max(n, f[1]); });
+    return n;
+  }
+  function ehCredito(p) { return /cr[eé]dito/i.test(String(p || '')); }
 
   /* ---------- Instalar na tela de início ---------- */
   var promptInstalar = null;

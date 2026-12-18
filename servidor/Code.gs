@@ -19,7 +19,9 @@ var ABAS = {
 };
 var CAB_VENDAS = ['ID Venda', 'Data/Hora', 'Data', 'Filial', 'Vendedor', 'Código', 'Produto', 'Qtd',
   'Preço unit.', 'Total', 'Pagamento', 'Valor recebido', 'Troco', 'Cliente', 'Telefone', 'Status',
-  'Cancelado por', 'Motivo do cancelamento', 'Dispositivo'];
+  'Cancelado por', 'Motivo do cancelamento', 'Dispositivo', 'Parcelas'];
+var CONFIG_PARCELAS = 'Parcelamento no crédito (a partir de R$:parcelas)';
+var PARCELAS_PADRAO = '100:2, 150:3, 200:4, 500:6';
 var CAB_MOV = ['ID', 'Data/Hora', 'Data', 'Tipo', 'Filial', 'Código', 'Produto', 'Qtd', 'Responsável', 'Observação'];
 var TIPOS_MOV = ['ENTRADA', 'ENVIO', 'DEVOLUCAO', 'AJUSTE_FILIAL', 'AJUSTE_CENTRAL'];
 
@@ -116,10 +118,15 @@ function linhasVenda_(v, ids) {
     var total = arred_(unit * qtd);
     totalVenda += total;
     linhas.push([String(v.id), quando, dia, v.filial, v.vendedor, prod.codigo, prod.nome, qtd, unit, total,
-      v.pagamento || '', '', '', v.cliente || '', v.telefone || '', 'OK', '', '', v.dispositivo || '']);
+      v.pagamento || '', '', '', v.cliente || '', v.telefone || '', 'OK', '', '', v.dispositivo || '', '']);
   });
 
   totalVenda = arred_(totalVenda);
+  // Parcelas: só no crédito; nunca acima do permitido para o valor da venda
+  if (/cr[eé]dito/i.test(String(v.pagamento || ''))) {
+    var parc = Math.max(1, Math.min(Math.floor(Number(v.parcelas)) || 1, maxParcelas_(totalVenda)));
+    linhas.forEach(function (l) { l[19] = parc; });
+  }
   if (v.pagamento === 'Dinheiro' && Number(v.recebido) > 0) {
     linhas[0][11] = Number(v.recebido);
     linhas[0][12] = arred_(Number(v.recebido) - totalVenda);
@@ -128,6 +135,35 @@ function linhasVenda_(v, ids) {
 }
 
 /** IDs de venda já gravados (lidos uma vez por pedido) */
+/** Garante que a aba Vendas tem todas as colunas (ex.: Parcelas, criada depois) */
+function garantirColunasVendas_() {
+  return memo_('colunasVendas', function () {
+    var sh = aba_(ABAS.VENDAS);
+    if (sh.getMaxColumns() < CAB_VENDAS.length) sh.insertColumnsAfter(sh.getMaxColumns(), CAB_VENDAS.length - sh.getMaxColumns());
+    var cab = sh.getRange(1, 1, 1, CAB_VENDAS.length).getValues()[0];
+    if (String(cab[CAB_VENDAS.length - 1]) === '') {
+      sh.getRange(1, CAB_VENDAS.length).setValue(CAB_VENDAS[CAB_VENDAS.length - 1]);
+      estilo_(sh, CAB_VENDAS.length);
+    }
+    return true;
+  });
+}
+
+/** Parcelamento máximo para um valor, pela regra da aba Config */
+function faixasParcelas_() {
+  var txt = String(lerConfig_()[CONFIG_PARCELAS] || PARCELAS_PADRAO);
+  var f = txt.split(/[,;]/).map(function (p) {
+    var m = p.replace(/R\$|\s/g, '').replace(',', '.').split(/[:=x]/i);
+    return [Number(m[0]), parseInt(m[1], 10)];
+  }).filter(function (x) { return x[0] > 0 && x[1] > 1; });
+  return f.length ? f : [[100, 2], [150, 3], [200, 4], [500, 6]];
+}
+function maxParcelas_(total) {
+  var n = 1;
+  faixasParcelas_().forEach(function (f) { if (total + 0.004 >= f[0]) n = Math.max(n, f[1]); });
+  return n;
+}
+
 function idsVendas_() {
   return memo_('ids', function () {
     var sh = aba_(ABAS.VENDAS), m = {};
@@ -142,6 +178,7 @@ function idsVendas_() {
  */
 function registrarLote_(itens) {
   var sh = aba_(ABAS.VENDAS);
+  garantirColunasVendas_();
   var ids = idsVendas_();
   var pendentes = [];
   var resultados = [];
@@ -199,7 +236,7 @@ function resumoFilial_(filial, data) {
   var vistos = {};
   vendas.forEach(function (v) {
     if (v.filial !== filial || v.data !== hoje) return;
-    var item = { id: v.id, hora: v.hora, vendedor: v.vendedor, qtd: v.qtd, total: v.total, pagamento: v.pagamento, cliente: v.cliente, status: v.status };
+    var item = { id: v.id, hora: v.hora, vendedor: v.vendedor, qtd: v.qtd, total: v.total, pagamento: v.pagamento, parcelas: v.parcelas, cliente: v.cliente, status: v.status };
     r.lista.push(item);
     if (v.status === 'CANCELADA') return;
     r.livros += v.qtd;
@@ -326,6 +363,7 @@ function painelAdmin_(de, ate) {
 function lerVendas_() { return memo_('vendas', lerVendasPlanilha_); }
 function lerVendasPlanilha_() {
   var sh = aba_(ABAS.VENDAS);
+  garantirColunasVendas_();
   if (sh.getLastRow() < 2) return [];
   return sh.getRange(2, 1, sh.getLastRow() - 1, CAB_VENDAS.length).getValues()
     .filter(function (r) { return r[0] !== ''; })
@@ -334,7 +372,7 @@ function lerVendasPlanilha_() {
         id: String(r[0]), hora: fmt_(r[1], 'HH:mm'), dataHora: fmt_(r[1], 'dd/MM/yyyy HH:mm'), data: fmt_(r[2] || r[1], 'yyyy-MM-dd'),
         filial: String(r[3]), vendedor: String(r[4]), codigo: String(r[5]), produto: String(r[6]),
         qtd: Number(r[7]) || 0, unit: Number(r[8]) || 0, total: Number(r[9]) || 0, pagamento: String(r[10]),
-        cliente: String(r[13]), status: String(r[15] || 'OK')
+        cliente: String(r[13]), status: String(r[15] || 'OK'), parcelas: Number(r[19]) || ''
       };
     });
 }
@@ -399,7 +437,8 @@ function getConfigPublica_() {
     produtos: Object.keys(prods).map(function (k) { return prods[k]; }).filter(function (p) { return p.ativo; }),
     pagamentos: String(c['Formas de pagamento'] || 'Pix, Dinheiro, Cartão de débito, Cartão de crédito')
       .split(',').map(function (s) { return s.trim(); }).filter(String),
-    alertaEstoque: Number(c['Alerta de estoque baixo (livros)']) || 5
+    alertaEstoque: Number(c['Alerta de estoque baixo (livros)']) || 5,
+    parcelamento: String(c[CONFIG_PARCELAS] || PARCELAS_PADRAO)
   };
 }
 
@@ -561,6 +600,8 @@ function setup() {
   if (!('Chave do app' in cfg)) c.appendRow(['Chave do app', '']);
   if (!('Formas de pagamento' in cfg)) c.appendRow(['Formas de pagamento', 'Pix, Dinheiro, Cartão de débito, Cartão de crédito']);
   if (!('Alerta de estoque baixo (livros)' in cfg)) c.appendRow(['Alerta de estoque baixo (livros)', 5]);
+  if (!(CONFIG_PARCELAS in cfg)) c.appendRow([CONFIG_PARCELAS, PARCELAS_PADRAO]);
+  garantirColunasVendas_();
   formatos_();
   gerarCodigosFaltantes();
   atualizarResumo();

@@ -13,6 +13,7 @@
   var sessao = ls.get('pdv_sessao', null);
   var carrinho = {};
   var pagamento = '';
+  var parcelas = 1;
   var sincronizando = false;
   var dispositivo = ls.get('pdv_disp', null);
   if (!dispositivo) { dispositivo = 'D' + Math.random().toString(36).slice(2, 7).toUpperCase(); ls.set('pdv_disp', dispositivo); }
@@ -107,7 +108,7 @@
     carrinho = {};
     var ps = produtosAtivos();
     ps.forEach(function (p) { carrinho[p.codigo] = ps.length === 1 ? 1 : 0; });
-    pagamento = '';
+    pagamento = ''; parcelas = 1;
     $('inpRecebido').value = ''; $('inpCliente').value = ''; $('inpTel').value = '';
     $('detCliente').open = false;
     montarProdutos(); montarPagamentos(); calcular(); avisos();
@@ -141,7 +142,7 @@
       return '<button class="pag" data-pag="' + esc(p) + '">' + icone(p) + '<span>' + esc(p) + '</span></button>';
     }).join('');
     document.querySelectorAll('[data-pag]').forEach(function (b) {
-      b.onclick = function () { pagamento = b.dataset.pag; calcular(); if (ehDinheiro()) setTimeout(function () { $('inpRecebido').focus(); }, 50); };
+      b.onclick = function () { pagamento = b.dataset.pag; parcelas = 1; calcular(); if (ehDinheiro()) setTimeout(function () { $('inpRecebido').focus(); }, 50); };
     });
   }
   function ehDinheiro() { return pagamento.toLowerCase().indexOf('dinheiro') >= 0; }
@@ -182,9 +183,34 @@
       document.querySelectorAll('[data-nota]').forEach(function (b) { b.onclick = function () { $('inpRecebido').value = Number(b.dataset.nota).toFixed(2).replace('.', ','); troco(); }; });
       troco();
     }
+    montarParcelas(total);
     $('btnFinalizar').disabled = !(total > 0);
     return total;
   }
+  function faixasParcelas() { return API.lerFaixas(cfg.parcelamento || PAD.parcelamento); }
+  function montarParcelas(total) {
+    var credito = API.ehCredito(pagamento);
+    $('boxParcelas').classList.toggle('oculto', !credito);
+    if (!credito) { parcelas = 1; return; }
+    var faixas = faixasParcelas(), max = API.maxParcelas(total, faixas), topo = faixas[faixas.length - 1][1];
+    if (parcelas > max) parcelas = max;
+    var html = '';
+    for (var n = 1; n <= topo; n++) {
+      var pode = n <= max;
+      // mostra só as opções possíveis e a próxima (para o caixa saber o que destrava)
+      if (!pode && n > max + 1) continue;
+      var lbl = n === 1 ? 'À vista' : n + 'x';
+      var sub = pode ? (n === 1 ? brl(total) : brl(total / n)) : 'a partir de ' + brl((faixas.filter(function (f) { return f[1] >= n; })[0] || [0])[0]);
+      html += '<button type="button" data-parc="' + n + '"' + (pode ? '' : ' disabled') + (n === parcelas ? ' class="sel"' : '') + '>' + lbl + '<small>' + sub + '</small></button>';
+    }
+    $('parcelas').innerHTML = html;
+    $('lblRegraParc').textContent = max > 1 ? 'até ' + max + 'x sem juros' : 'parcelamento a partir de ' + brl(faixas[0][0]);
+    document.querySelectorAll('[data-parc]').forEach(function (b) { b.onclick = function () { parcelas = Number(b.dataset.parc); calcular(); }; });
+  }
+  function textoPagamento(pag, parc, total) {
+    return esc(pag) + (API.ehCredito(pag) && parc > 1 ? ' · ' + parc + 'x de ' + brl(total / parc) : (API.ehCredito(pag) ? ' · à vista' : ''));
+  }
+
   function troco() {
     var total = itensVenda().reduce(function (a, i) { return a + i.total; }, 0);
     var r = parseValor($('inpRecebido').value);
@@ -217,7 +243,7 @@
 
     var linhas = itens.map(function (i) { return '<dt>' + i.qtd + '× ' + esc(i.nome) + '<br><small>' + brl(i.unit) + ' cada</small></dt><dd class="mono">' + brl(i.total) + '</dd>'; }).join('');
     abrirModal('<div class="recibo"><span class="sobre">Confirme a venda</span><h2 class="titulo" style="margin-top:6px">' + brl(total) + '</h2>' +
-      '<dl>' + linhas + '<dt>Pagamento</dt><dd>' + esc(pagamento) + '</dd>' +
+      '<dl>' + linhas + '<dt>Pagamento</dt><dd>' + textoPagamento(pagamento, parcelas, total) + '</dd>' +
       (recebido ? '<dt>Recebido</dt><dd class="mono">' + brl(recebido) + '</dd><dt>Troco</dt><dd class="mono">' + brl(recebido - total) + '</dd>' : '') +
       ($('inpCliente').value.trim() ? '<dt>Cliente</dt><dd>' + esc($('inpCliente').value.trim()) + '</dd>' : '') +
       '</dl><div class="grid2"><button class="btn claro" data-fechar>Voltar</button><button class="btn vermelho" id="btnConfirmar">Confirmar</button></div></div>');
@@ -229,19 +255,19 @@
         id: 'V' + agora.getTime().toString(36).toUpperCase() + Math.random().toString(36).slice(2, 5).toUpperCase(),
         quando: agora.toISOString(), filial: sessao.filial, vendedor: sessao.vendedor,
         itens: itens.map(function (i) { return { codigo: i.codigo, qtd: i.qtd }; }),
-        pagamento: pagamento, recebido: recebido || '', cliente: $('inpCliente').value.trim(), telefone: $('inpTel').value.trim(),
+        pagamento: pagamento, parcelas: API.ehCredito(pagamento) ? parcelas : '', recebido: recebido || '', cliente: $('inpCliente').value.trim(), telefone: $('inpTel').value.trim(),
         dispositivo: dispositivo
       };
       var hist = ls.get('pdv_hist', []);
       hist.push({ id: venda.id, quando: venda.quando, data: API.hojeISO(agora), filial: venda.filial, vendedor: venda.vendedor,
-        qtd: itens.reduce(function (a, i) { return a + i.qtd; }, 0), total: total, pagamento: pagamento, cliente: venda.cliente, status: 'OK', sinc: false });
+        qtd: itens.reduce(function (a, i) { return a + i.qtd; }, 0), total: total, pagamento: pagamento, parcelas: venda.parcelas, cliente: venda.cliente, status: 'OK', sinc: false });
       ls.set('pdv_hist', hist.slice(-500));
       var fila = ls.get('pdv_fila', []); fila.push({ tipo: 'venda', venda: venda, codigo: sessao.codigo }); ls.set('pdv_fila', fila);
       if (cfg.saldos && typeof cfg.saldos[sessao.filial] === 'number') { cfg.saldos[sessao.filial] -= hist[hist.length - 1].qtd; ls.set('pdv_config', cfg); }
 
       abrirModal('<div class="recibo"><div class="check"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3"><path d="M5 12l5 5 9-10"/></svg></div>' +
         '<h2 class="titulo">Venda registrada</h2><p class="pequeno mono">Nº ' + venda.id + '</p>' +
-        '<dl><dt>Total</dt><dd class="mono">' + brl(total) + '</dd><dt>Pagamento</dt><dd>' + esc(pagamento) + '</dd>' +
+        '<dl><dt>Total</dt><dd class="mono">' + brl(total) + '</dd><dt>Pagamento</dt><dd>' + textoPagamento(pagamento, venda.parcelas, total) + '</dd>' +
         (recebido ? '<dt>Troco</dt><dd class="mono">' + brl(recebido - total) + '</dd>' : '') + '</dl>' +
         '<button class="btn vermelho bloco" id="btnNova">Nova venda</button></div>');
       $('btnNova').onclick = function () { fecharModal(); novaVenda(); window.scrollTo({ top: 0, behavior: 'smooth' }); };
@@ -333,7 +359,7 @@
     try {
       var r = await API.get('config');
       cfg = { filiais: r.filiais && r.filiais.length ? r.filiais : PAD.filiais, produtos: r.produtos && r.produtos.length ? r.produtos : PAD.produtos,
-        pagamentos: r.pagamentos && r.pagamentos.length ? r.pagamentos : PAD.pagamentos, alertaEstoque: r.alertaEstoque, saldos: r.saldos || {} };
+        pagamentos: r.pagamentos && r.pagamentos.length ? r.pagamentos : PAD.pagamentos, alertaEstoque: r.alertaEstoque, parcelamento: r.parcelamento || '', saldos: r.saldos || {} };
       ls.set('pdv_config', cfg);
       if (avisar) API.toast('Conectado à planilha', 'ok');
       if (sessao && !$('telaApp').classList.contains('oculto')) {
@@ -358,7 +384,7 @@
       // junta o que ainda não subiu
       var idsServ = {}; r.lista.forEach(function (v) { idsServ[v.id] = 1; });
       var pend = locais.filter(function (h) { return !idsServ[h.id]; });
-      pend.forEach(function (h) { r.lista.unshift({ id: h.id, hora: horaDe(h.quando), vendedor: h.vendedor, qtd: h.qtd, total: h.total, pagamento: h.pagamento, cliente: h.cliente, status: h.status, pend: true });
+      pend.forEach(function (h) { r.lista.unshift({ id: h.id, hora: horaDe(h.quando), vendedor: h.vendedor, qtd: h.qtd, total: h.total, pagamento: h.pagamento, parcelas: h.parcelas, cliente: h.cliente, status: h.status, pend: true });
         if (h.status !== 'CANCELADA') { r.livros += h.qtd; r.total += h.total; r.porPagamento[h.pagamento] = (r.porPagamento[h.pagamento] || 0) + h.total; r.vendas++; } });
       cfg.saldos = cfg.saldos || {}; cfg.saldos[sessao.filial] = r.saldo - pend.filter(function (h) { return h.status !== 'CANCELADA'; }).reduce(function (a, h) { return a + h.qtd; }, 0);
       ls.set('pdv_config', cfg);
@@ -370,7 +396,7 @@
   function resumoLocal(lista) {
     var r = { livros: 0, total: 0, vendas: 0, porPagamento: {}, lista: [], saldo: cfg.saldos ? cfg.saldos[sessao.filial] : undefined };
     lista.slice().reverse().forEach(function (h) {
-      r.lista.push({ id: h.id, hora: horaDe(h.quando), vendedor: h.vendedor, qtd: h.qtd, total: h.total, pagamento: h.pagamento, cliente: h.cliente, status: h.status, pend: !h.sinc });
+      r.lista.push({ id: h.id, hora: horaDe(h.quando), vendedor: h.vendedor, qtd: h.qtd, total: h.total, pagamento: h.pagamento, parcelas: h.parcelas, cliente: h.cliente, status: h.status, pend: !h.sinc });
       if (h.status === 'CANCELADA') return;
       r.livros += h.qtd; r.total += h.total; r.vendas++;
       r.porPagamento[h.pagamento] = (r.porPagamento[h.pagamento] || 0) + h.total;
@@ -393,7 +419,7 @@
     $('listaPag').innerHTML = pags.length ? pags.map(function (p) { return '<li><div class="info"><b>' + esc(p) + '</b></div><div class="valor mono">' + brl(r.porPagamento[p]) + '</div></li>'; }).join('') : '<li class="vazio">Nenhuma venda hoje ainda.</li>';
     $('listaVendas').innerHTML = r.lista.length ? r.lista.map(function (v) {
       var canc = v.status === 'CANCELADA';
-      return '<li><div class="info' + (canc ? ' riscado' : '') + '"><b>' + v.qtd + (v.qtd === 1 ? ' livro' : ' livros') + ' · ' + esc(v.pagamento) + '</b>' +
+      return '<li><div class="info' + (canc ? ' riscado' : '') + '"><b>' + v.qtd + (v.qtd === 1 ? ' livro' : ' livros') + ' · ' + esc(v.pagamento) + (v.parcelas > 1 ? ' ' + v.parcelas + 'x' : '') + '</b>' +
         '<span>' + esc(v.hora) + ' · ' + esc(v.vendedor) + (v.cliente ? ' · ' + esc(v.cliente) : '') + '</span></div>' +
         (canc ? '<span class="tag canc">Cancelada</span>' : (v.pend ? '<span class="tag pend">Pendente</span>' : '')) +
         '<div class="valor mono' + (canc ? ' riscado' : '') + '">' + brl(v.total) + '</div>' +

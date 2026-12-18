@@ -15,6 +15,7 @@
   --sombra: 0 1px 2px rgba(0,0,0,.05), 0 6px 20px rgba(0,0,0,.06);
 }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; touch-action: manipulation; }
 html, body { margin: 0; background: var(--fundo); color: var(--preto); font-family: Inter, system-ui, -apple-system, Segoe UI, Roboto, sans-serif; font-size: 16px; }
 body { min-height: 100dvh; }
 button, input, select, textarea { font: inherit; color: inherit; }
@@ -178,3 +179,15 @@ table.tabela tr.total td { font-weight: 800; border-top: 1.5px solid var(--preto
 .banner-instalar .x { background: none; border: 0; color: #aaa; font-size: 20px; padding: 0 2px; line-height: 1; }
 .dispensado { display: none !important; }
 body:has(#telaEntrada:not(.oculto)) .toast, body:has(#telaLogin:not(.oculto)) .toast { bottom: calc(env(safe-area-inset-bottom) + 24px); }
+
+/* Zoom travado: nenhum campo abaixo de 16px (o iPhone dá zoom ao tocar em campos menores) */
+input, select, textarea { font-size: 16px !important; }
+button, a, .pag, .faixa, [data-gerenciar] { touch-action: manipulation; }
+
+/* Parcelamento */
+.parcelas { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 8px; }
+.parcelas button { border: 1.5px solid #d9d9d9; background: #fff; border-radius: 12px; padding: 10px 6px; font-weight: 800; font-size: 15px; line-height: 1.15; }
+.parcelas button small { display: block; font-weight: 600; font-size: 12px; color: var(--cinza); margin-top: 2px; }
+.parcelas button.sel { border-color: var(--preto); background: var(--preto); color: #fff; }
+.parcelas button.sel small { color: #ccc; }
+.parcelas button:disabled { opacity: .35; }

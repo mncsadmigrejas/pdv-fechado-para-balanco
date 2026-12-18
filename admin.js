@@ -215,7 +215,7 @@
     vs.forEach(function (v) { if (!g[v.id]) { g[v.id] = Object.assign({}, v, { qtd: 0, total: 0 }); ordem.push(v.id); } g[v.id].qtd += v.qtd; g[v.id].total += v.total; });
     $('listaVendas').innerHTML = ordem.length ? ordem.slice(0, 120).map(function (id) {
       var v = g[id], canc = v.status === 'CANCELADA';
-      return '<li><div class="info' + (canc ? ' riscado' : '') + '"><b>' + v.qtd + (v.qtd === 1 ? ' livro' : ' livros') + ' · ' + esc(v.pagamento) + '</b><span>' + esc(v.dataHora) + ' · ' + esc(v.filial) + ' · ' + esc(v.vendedor) + (v.cliente ? ' · ' + esc(v.cliente) : '') + '</span></div>' +
+      return '<li><div class="info' + (canc ? ' riscado' : '') + '"><b>' + v.qtd + (v.qtd === 1 ? ' livro' : ' livros') + ' · ' + esc(v.pagamento) + (v.parcelas > 1 ? ' ' + v.parcelas + 'x' : '') + '</b><span>' + esc(v.dataHora) + ' · ' + esc(v.filial) + ' · ' + esc(v.vendedor) + (v.cliente ? ' · ' + esc(v.cliente) : '') + '</span></div>' +
         (canc ? '<span class="tag canc">Cancelada</span>' : '') + '<div class="valor mono' + (canc ? ' riscado' : '') + '">' + brl(v.total) + '</div>' +
         (canc ? '' : '<button class="btn claro peq" data-canc="' + esc(id) + '" aria-label="Cancelar">✕</button>') + '</li>';
     }).join('') : '<li class="vazio">Nenhuma venda no período.</li>';

@@ -19,6 +19,7 @@ window.PDV_CONFIG = {
       'Pedra de Guaratiba', 'Santa Cruz', 'São João de Meriti', 'Sítio Mananciais', 'Taquara', 'Tijuca',
       'Vargem Pequena', 'Vila da Penha', 'Vila Valqueire'
     ],
-    alertaEstoque: 5
+    alertaEstoque: 5,
+    parcelamento: '100:2, 150:3, 200:4, 500:6'
   }
 };
