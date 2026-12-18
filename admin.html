@@ -95,6 +95,7 @@
       <button class="btn vermelho" data-acao="ENVIO">Enviar para filial</button>
       <button class="btn contorno" data-acao="DEVOLUCAO">Devolução da filial</button>
       <button class="btn contorno" data-acao="AJUSTE_FILIAL">Ajuste de contagem</button>
+      <button class="btn contorno" id="btnVendaFunc" style="border-color:var(--vermelho);color:var(--vermelho)">Venda para funcionário</button>
     </div>
 
     <div class="card">
@@ -107,6 +108,13 @@
     <div class="card">
       <h2>Por forma de pagamento</h2>
       <ul class="lista" id="listaPag"></ul>
+    </div>
+
+    <div class="card" id="cardFunc">
+      <div class="linha-flex" style="margin-bottom:4px"><h2 style="margin:0">Vendas para funcionários</h2><span class="spacer"></span>
+        <span class="pequeno" id="lblFuncResumo"></span></div>
+      <p class="pequeno" style="margin:0 0 6px" id="lblFuncRegra"></p>
+      <ul class="lista" id="listaFunc"></ul>
     </div>
 
     <div class="card" id="cardIgrejas">

@@ -72,7 +72,8 @@
   function render() {
     var d = dados, t = d.totais;
     $('kTotal').textContent = brl(t.total);
-    $('kVendas').textContent = t.vendas + (t.vendas === 1 ? ' venda' : ' vendas');
+    var fu = d.funcionarios || { total: 0, livros: 0, vendas: 0, lista: [] };
+    $('kVendas').textContent = t.vendas + (t.vendas === 1 ? ' venda' : ' vendas') + ' nas igrejas' + (fu.total ? ' · + ' + brl(fu.total) + ' de funcionários' : '');
     $('kLivros').textContent = t.livros;
     $('kTicket').textContent = t.vendas ? 'média ' + (t.livros / t.vendas).toFixed(1).replace('.', ',') + ' livro(s) por venda' : '';
     $('kCentral').textContent = d.central.saldo;
@@ -117,6 +118,7 @@
     renderVendas();
 
     renderCodigos();
+    renderFuncionarios();
 
     $('listaMov').innerHTML = d.movimentos.length ? d.movimentos.map(function (m) {
       var sinal = (m.tipo === 'ENTRADA' || m.tipo === 'ENVIO') ? '+' : (m.tipo === 'DEVOLUCAO' ? '−' : (m.qtd > 0 ? '+' : ''));
@@ -204,6 +206,84 @@
       this.disabled = true; this.textContent = 'Cadastrando…';
       try { await acaoAdmin({ action: 'adminNovaFilial', nome: n }, function (r) { return r.filial + ' cadastrada · código ' + r.codigo; }); fecharModal(); }
       catch (e) { API.toast(e.message, 'erro'); this.disabled = false; this.textContent = 'Cadastrar'; }
+    };
+  };
+
+  /* ---------- Vendas para funcionários ---------- */
+  function renderFuncionarios() {
+    var fu = dados.funcionarios || { total: 0, livros: 0, vendas: 0, lista: [] }, cf = dados.config || {};
+    $('lblFuncRegra').textContent = 'Preço especial ' + brl(cf.precoFuncionario || 60) + ' por livro, em qualquer quantidade. Os livros saem do estoque de ' + (cf.filialFuncionario || 'Matriz Barra da Tijuca') + '.';
+    $('lblFuncResumo').textContent = fu.vendas ? fu.vendas + (fu.vendas === 1 ? ' venda' : ' vendas') + ' · ' + fu.livros + ' livros · ' + brl(fu.total) : '';
+    $('listaFunc').innerHTML = fu.lista.length ? fu.lista.slice(0, 60).map(function (v) {
+      var canc = v.status === 'CANCELADA';
+      return '<li><div class="info' + (canc ? ' riscado' : '') + '"><b>' + esc(v.cliente) + '</b><span>' + v.qtd + (v.qtd === 1 ? ' livro' : ' livros') + ' · ' + esc(v.pagamento) + (v.parcelas > 1 ? ' ' + v.parcelas + 'x' : '') + ' · ' + esc(v.dataHora) + '</span></div>' +
+        (canc ? '<span class="tag canc">Cancelada</span>' : '') + '<div class="valor mono' + (canc ? ' riscado' : '') + '">' + brl(v.total) + '</div>' +
+        (canc ? '' : '<button class="btn claro peq" data-canc="' + esc(v.id) + '" aria-label="Cancelar">✕</button>') + '</li>';
+    }).join('') : '<li class="vazio">Nenhuma venda para funcionário no período.</li>';
+    $('listaFunc').querySelectorAll('[data-canc]').forEach(function (b) { b.onclick = function () { cancelar(b.dataset.canc); }; });
+  }
+
+  $('btnVendaFunc').onclick = function () {
+    if (!dados) return API.toast('Aguarde carregar o painel', 'erro');
+    var cf = dados.config || {}, unit = cf.precoFuncionario || 60, filial = cf.filialFuncionario || 'Matriz Barra da Tijuca';
+    var faixas = API.lerFaixas(cf.parcelamento), pags = cf.pagamentos || PAD.pagamentos;
+    var fil = dados.filiais.filter(function (f) { return f.filial === filial; })[0];
+    var st = { qtd: 1, pag: '', parc: 1 };
+    abrirModal('<span class="sobre">Preço especial · ' + brl(unit) + ' por livro</span><h2 class="titulo" style="font-size:32px;margin:6px 0 14px">Venda para funcionário</h2>' +
+      '<label class="campo"><span>Nome do funcionário</span><input id="fNome" class="input" maxlength="80" autocomplete="off" placeholder="Nome completo"></label>' +
+      '<p class="pequeno" id="fAviso" style="margin:-6px 0 10px;color:var(--amarelo)"></p>' +
+      '<label class="campo" style="margin-bottom:6px"><span>Quantidade</span></label>' +
+      '<div class="qtd" style="margin:0 0 6px"><button class="menos" type="button">−</button><div class="n mono" id="fQtd">1</div><button class="mais" type="button">+</button></div>' +
+      '<p class="pequeno" style="text-align:center;margin:0 0 14px">Sai do estoque de ' + esc(filial) + (fil ? ' · saldo atual: ' + fil.saldo : '') + '</p>' +
+      '<label class="campo" style="margin-bottom:6px"><span>Forma de pagamento</span></label>' +
+      '<div class="pagamentos" id="fPags">' + pags.map(function (p) { return '<button class="pag" type="button" data-fpag="' + esc(p) + '">' + esc(p) + '</button>'; }).join('') + '</div>' +
+      '<div class="troco oculto" id="fBoxParc"><div class="linha" style="margin-top:0"><span>Parcelamento</span><span class="pequeno" id="fRegra"></span></div><div class="parcelas" id="fParcelas"></div></div>' +
+      '<div class="troco oculto" id="fBoxTroco"><label class="campo" style="margin:0"><span>Valor recebido (opcional)</span><input id="fRec" class="input mono" inputmode="decimal" placeholder="0,00"></label><div class="linha"><span>Troco</span><span id="fTroco" class="mono">—</span></div></div>' +
+      '<div class="linha-flex" style="margin:18px 0 12px"><span class="pequeno">Total</span><span class="spacer"></span><b class="mono" id="fTotal" style="font-family:Anton,Impact,sans-serif;font-size:30px;font-weight:400"></b></div>' +
+      '<div class="grid2"><button class="btn claro" data-fechar type="button">Cancelar</button><button class="btn vermelho" id="fOk" type="button">Registrar venda</button></div>');
+    function num(t) { t = String(t || '').replace(/[^\d,.]/g, ''); if (t.indexOf(',') >= 0) t = t.replace(/\./g, '').replace(',', '.'); return Number(t) || 0; }
+    function atualizar() {
+      var total = Math.round(unit * st.qtd * 100) / 100;
+      $('fQtd').textContent = st.qtd; $('fTotal').textContent = brl(total);
+      document.querySelectorAll('[data-fpag]').forEach(function (b) { b.classList.toggle('sel', b.dataset.fpag === st.pag); });
+      var cred = API.ehCredito(st.pag), din = /dinheiro/i.test(st.pag);
+      $('fBoxParc').classList.toggle('oculto', !cred); $('fBoxTroco').classList.toggle('oculto', !din);
+      if (cred) {
+        var max = API.maxParcelas(total, faixas); if (st.parc > max) st.parc = max;
+        var h = '';
+        for (var n = 1; n <= max; n++) h += '<button type="button" data-fparc="' + n + '"' + (n === st.parc ? ' class="sel"' : '') + '>' + (n === 1 ? 'À vista' : n + 'x') + '<small>' + brl(total / n) + '</small></button>';
+        $('fParcelas').innerHTML = h;
+        $('fRegra').textContent = max > 1 ? 'até ' + max + 'x sem juros' : 'parcela a partir de ' + brl(faixas[0][0]);
+        document.querySelectorAll('[data-fparc]').forEach(function (b) { b.onclick = function () { st.parc = Number(b.dataset.fparc); atualizar(); }; });
+      }
+      if (din) { var r = num($('fRec').value); $('fTroco').textContent = r ? (r < total ? 'Faltam ' + brl(total - r) : brl(r - total)) : '—'; }
+    }
+    document.querySelector('#modal .menos').onclick = function () { st.qtd = Math.max(1, st.qtd - 1); atualizar(); };
+    document.querySelector('#modal .mais').onclick = function () { st.qtd = Math.min(500, st.qtd + 1); atualizar(); };
+    document.querySelectorAll('[data-fpag]').forEach(function (b) { b.onclick = function () { st.pag = b.dataset.fpag; st.parc = 1; atualizar(); }; });
+    $('fRec').oninput = atualizar;
+    $('fNome').oninput = function () {
+      var ja = ((dados.funcionarios || {}).porPessoa || {})[this.value.trim().replace(/\s+/g, ' ').toLowerCase()];
+      $('fAviso').textContent = ja ? 'Este nome já comprou ' + ja + (ja === 1 ? ' livro' : ' livros') + ' com preço de funcionário.' : '';
+    };
+    atualizar();
+    setTimeout(function () { $('fNome').focus(); }, 80);
+    $('fOk').onclick = async function () {
+      var nome = $('fNome').value.trim();
+      if (nome.length < 2) return API.toast('Informe o nome do funcionário', 'erro');
+      if (!st.pag) return API.toast('Escolha a forma de pagamento', 'erro');
+      var total = unit * st.qtd, rec = /dinheiro/i.test(st.pag) ? num($('fRec').value) : 0;
+      if (rec && rec + 0.004 < total) return API.toast('Valor recebido menor que o total', 'erro');
+      this.disabled = true; this.textContent = 'Registrando…';
+      try {
+        var r = await API.post({ action: 'adminVendaFuncionario', pin: sess.pin, venda: {
+          id: 'F' + Date.now().toString(36).toUpperCase() + Math.random().toString(36).slice(2, 5).toUpperCase(),
+          funcionario: nome, qtd: st.qtd, pagamento: st.pag, parcelas: API.ehCredito(st.pag) ? st.parc : '', recebido: rec || '', vendedor: sess.nome,
+          codigo: ((cf.produtos || [])[0] || {}).codigo } });
+        fecharModal();
+        API.toast('Venda registrada: ' + nome + ' · ' + brl(r.total) + (rec ? ' · troco ' + brl(rec - r.total) : ''), 'ok');
+        carregar();
+      } catch (e) { API.toast(e.message, 'erro'); this.disabled = false; this.textContent = 'Registrar venda'; }
     };
   };
 
