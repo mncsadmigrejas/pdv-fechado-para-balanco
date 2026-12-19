@@ -1,5 +1,5 @@
 /* Guarda o app no aparelho: abre na hora (mesmo sem internet) e se atualiza em segundo plano */
-var VERSAO = 'pdv-v18';
+var VERSAO = 'pdv-v19';
 var ARQUIVOS = ['./', './index.html', './admin.html', './style.css', './config.js', './api.js', './app.js', './admin.js',
   './capa.jpg', './mockup.jpg', './manifest.json', './manifest-admin.json', './fontes/anton.woff2', './fontes/inter.woff2',
   './icons/icon-192.png', './icons/admin-192.png', './icons/favicon.png'];

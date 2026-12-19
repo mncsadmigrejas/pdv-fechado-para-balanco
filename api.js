@@ -221,6 +221,10 @@
   }, true);
   document.addEventListener('visibilitychange', function () { if (document.hidden) alternarValores(false); });
   document.addEventListener('DOMContentLoaded', pintarOlhos);
+  /* ---------- Barra (matriz) x Filiais ---------- */
+  API.ehBarra = function (n) { return /barra/i.test(String(n || '')); };
+  API.nomeFilial = function (n) { return API.ehBarra(n) ? 'Barra' : n; };
+
   API.sigilo = function (html) { return '<span class="sigilo"><span class="sig-v">' + html + '</span><span class="sig-m">R$ ••••</span></span>'; };
   API.olho = function () { return '<button type="button" class="olho"></button>'; };
   API.pintarOlhos = pintarOlhos;

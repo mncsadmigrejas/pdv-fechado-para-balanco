@@ -94,31 +94,44 @@
     // Pagamentos divididos ("Dinheiro R$ 50,00 + Cartão de crédito R$ 19,90") entram em cada forma pelo seu valor
     t.porPagamento = API.somarPorForma(t.porPagamento); fu.porPagamento = API.somarPorForma(fu.porPagamento || {});
     d.filiais.forEach(function (f) { f.porPagamento = API.somarPorForma(f.porPagamento); });
-    // Totais gerais = igrejas + funcionários
+    // Barra (matriz) separada das filiais
+    var bar = d.filiais.filter(function (f) { return API.ehBarra(f.filial); })[0] || { total: 0, livros: 0, saldo: 0, vendas: 0, porPagamento: {}, enviados: 0, devolvidos: 0, ajustes: 0, vendidosTotal: 0 };
+    var outras = d.filiais.filter(function (f) { return !API.ehBarra(f.filial); });
+    var fil = { total: 0, livros: 0, saldo: 0, env: 0, vend: 0, porPagamento: {} };
+    outras.forEach(function (f) {
+      fil.total += f.total; fil.livros += f.livros; fil.saldo += f.saldo; fil.env += f.enviados - f.devolvidos + f.ajustes; fil.vend += f.vendidosTotal;
+      Object.keys(f.porPagamento).forEach(function (k) { fil.porPagamento[k] = Math.round(((fil.porPagamento[k] || 0) + f.porPagamento[k]) * 100) / 100; });
+    });
+    fil.total = Math.round(fil.total * 100) / 100;
+    // Totais gerais = Barra + filiais + funcionários
     var geral = { total: Math.round((t.total + fu.total) * 100) / 100, livros: t.livros + fu.livros, vendas: t.vendas + fu.vendas, porPagamento: {} };
     [t.porPagamento, fu.porPagamento || {}].forEach(function (pp) { Object.keys(pp).forEach(function (k) { geral.porPagamento[k] = Math.round(((geral.porPagamento[k] || 0) + pp[k]) * 100) / 100; }); });
     $('kTotal').innerHTML = API.sigilo(brl(geral.total));
-    $('kVendas').innerHTML = fu.vendas ? 'Igrejas ' + API.sigilo(brl(t.total)) + ' · Funcionários ' + API.sigilo(brl(fu.total)) : geral.vendas + (geral.vendas === 1 ? ' venda' : ' vendas');
+    $('kVendas').innerHTML = 'Barra ' + API.sigilo(brl(bar.total)) + ' · Filiais ' + API.sigilo(brl(fil.total)) + (fu.vendas ? ' · Funcionários ' + API.sigilo(brl(fu.total)) : '');
     $('kLivros').textContent = geral.livros;
-    $('kTicket').textContent = fu.livros ? t.livros + ' nas igrejas · ' + fu.livros + ' funcionários' : (t.vendas ? 'média ' + (t.livros / t.vendas).toFixed(1).replace('.', ',') + ' livro(s) por venda' : '');
+    $('kTicket').textContent = bar.livros + ' na Barra · ' + fil.livros + ' nas filiais' + (fu.livros ? ' · ' + fu.livros + ' funcionários' : '');
     $('kCentral').textContent = d.central.saldo;
     $('kCentral').className = 'mono' + (d.central.saldo < 0 ? ' vermelho' : '');
-    $('kCentralSub').textContent = d.central.entradas + ' entraram · ' + (d.central.enviados - d.central.devolvidos) + ' nas filiais';
-    $('kFiliais').textContent = d.emFiliais;
+    $('kCentralSub').textContent = d.central.entradas + ' entraram · ' + (d.central.enviados - d.central.devolvidos) + ' enviados para Barra e filiais';
+    $('kBarra').textContent = bar.saldo;
+    $('kFiliais').textContent = fil.saldo;
 
     var pags = (d.config.pagamentos || PAD.pagamentos).slice();
     Object.keys(geral.porPagamento).forEach(function (p) { if (pags.indexOf(p) < 0) pags.push(p); });
     var alerta = d.config.alertaEstoque || 5;
 
-    var cab = '<thead><tr><th>Filial</th><th class="num">Enviados</th><th class="num">Vendidos</th><th class="num">Saldo</th>' +
+    var cab = '<thead><tr><th>Local</th><th class="num">Enviados</th><th class="num">Vendidos</th><th class="num">Saldo</th>' +
       '<th class="num">Livros no período</th><th class="num">Faturamento</th>' + pags.map(function (p) { return '<th class="num">' + esc(p) + '</th>'; }).join('') +
       '<th>Última venda</th><th></th></tr></thead>';
     var max = Math.max.apply(null, d.filiais.map(function (f) { return f.total; }).concat([1]));
     var tot = { env: 0, vend: 0, saldo: 0, livros: 0, total: 0 };
-    var linhas = d.filiais.map(function (f) {
+    function secao(txt) { return '<tr class="secao"><td colspan="' + (8 + pags.length) + '">' + txt + '</td></tr>'; }
+    var linhas = [bar].concat(outras).filter(function (f) { return f.filial; }).map(function (f, i) {
       tot.env += f.enviados - f.devolvidos + f.ajustes; tot.vend += f.vendidosTotal; tot.saldo += f.saldo; tot.livros += f.livros; tot.total += f.total;
       var baixo = (f.enviados > 0 || f.vendidosTotal > 0) && f.saldo <= alerta;
-      return '<tr class="clicavel" data-filial="' + esc(f.filial) + '"><td><b>' + esc(f.filial) + '</b>' + (f.ativa ? '' : ' <span class="tag">inativa</span>') + '</td>' +
+      var ehB = API.ehBarra(f.filial);
+      return (ehB ? secao('Matriz') : (i === 1 || (i === 0 && !bar.filial) ? secao('Filiais') : '')) +
+        '<tr class="clicavel' + (ehB ? ' linha-barra' : '') + '" data-filial="' + esc(f.filial) + '"><td><b>' + esc(API.nomeFilial(f.filial)) + '</b>' + (f.ativa ? '' : ' <span class="tag">inativa</span>') + '</td>' +
         '<td class="num">' + (f.enviados - f.devolvidos + f.ajustes) + '</td><td class="num">' + f.vendidosTotal + '</td>' +
         '<td class="num ' + (baixo ? 'saldo-baixo' : '') + '">' + f.saldo + '</td>' +
         '<td class="num">' + f.livros + '</td><td class="num"><div style="display:flex;align-items:center;gap:8px;justify-content:flex-end"><div class="barra"><i style="width:' + Math.round(f.total / max * 100) + '%"></i></div>' + API.sigilo(brl(f.total)) + '</div></td>' +
@@ -126,10 +139,12 @@
         '<td>' + (f.ultimaVenda ? f.ultimaVenda.split('-').reverse().join('/') : '—') + '</td>' +
         '<td><button class="btn claro peq" data-enviar="' + esc(f.filial) + '">Enviar</button></td></tr>';
     }).join('');
-    var linhaFunc = fu.vendas ? '<tr style="background:#fff5f5"><td><b>Funcionários</b> <span class="pequeno">(estoque ' + esc(d.config.filialFuncionario || 'Barra') + ')</span></td><td class="num">—</td><td class="num">—</td><td class="num">—</td>' +
+    var linhaFil = '<tr class="subtotal"><td>Total filiais</td><td class="num">' + fil.env + '</td><td class="num">' + fil.vend + '</td><td class="num">' + fil.saldo + '</td><td class="num">' + fil.livros + '</td><td class="num">' + API.sigilo(brl(fil.total)) + '</td>' +
+      pags.map(function (p) { return '<td class="num">' + (fil.porPagamento[p] ? API.sigilo(brl(fil.porPagamento[p])) : '—') + '</td>'; }).join('') + '<td></td><td></td></tr>';
+    var linhaFunc = fu.vendas ? '<tr style="background:#fff5f5"><td><b>Funcionários</b> <span class="pequeno">(estoque da Barra)</span></td><td class="num">—</td><td class="num">—</td><td class="num">—</td>' +
       '<td class="num">' + fu.livros + '</td><td class="num">' + API.sigilo(brl(fu.total)) + '</td>' +
       pags.map(function (p) { return '<td class="num">' + ((fu.porPagamento || {})[p] ? API.sigilo(brl(fu.porPagamento[p])) : '—') + '</td>'; }).join('') + '<td></td><td></td></tr>' : '';
-    var rodape = linhaFunc + '<tr class="total"><td>Total</td><td class="num">' + tot.env + '</td><td class="num">' + tot.vend + '</td><td class="num">' + tot.saldo + '</td><td class="num">' + geral.livros + '</td><td class="num">' + API.sigilo(brl(geral.total)) + '</td>' +
+    var rodape = linhaFil + linhaFunc + '<tr class="total"><td>Total geral</td><td class="num">' + tot.env + '</td><td class="num">' + tot.vend + '</td><td class="num">' + tot.saldo + '</td><td class="num">' + geral.livros + '</td><td class="num">' + API.sigilo(brl(geral.total)) + '</td>' +
       pags.map(function (p) { return '<td class="num">' + API.sigilo(brl(geral.porPagamento[p] || 0)) + '</td>'; }).join('') + '<td></td><td></td></tr>';
     $('tabFiliais').innerHTML = cab + '<tbody>' + linhas + rodape + '</tbody>';
     document.querySelectorAll('[data-enviar]').forEach(function (b) { b.onclick = function (e) { e.stopPropagation(); formMov('ENVIO', b.dataset.enviar); }; });
@@ -141,7 +156,7 @@
     }).join('');
 
     var sel = $('fFilial'), atual = sel.value;
-    sel.innerHTML = '<option value="">Todas as filiais</option>' + d.filiais.map(function (f) { return '<option>' + esc(f.filial) + '</option>'; }).join('');
+    sel.innerHTML = '<option value="">Barra e filiais</option>' + [bar].concat(outras).filter(function (f) { return f.filial; }).map(function (f) { return '<option value="' + esc(f.filial) + '">' + esc(API.nomeFilial(f.filial)) + '</option>'; }).join('');
     sel.value = atual;
     renderVendas();
 
@@ -150,26 +165,26 @@
 
     $('listaMov').innerHTML = d.movimentos.length ? d.movimentos.map(function (m) {
       var sinal = (m.tipo === 'ENTRADA' || m.tipo === 'ENVIO') ? '+' : (m.tipo === 'DEVOLUCAO' ? '−' : (m.qtd > 0 ? '+' : ''));
-      return '<li><div class="info"><b>' + esc(NOMES_TIPO[m.tipo] || m.tipo) + ' · ' + esc(m.filial) + '</b><span>' + esc(m.dataHora) + ' · ' + esc(m.responsavel) + (m.obs ? ' · ' + esc(m.obs) : '') + '</span></div>' +
+      return '<li><div class="info"><b>' + esc(NOMES_TIPO[m.tipo] || m.tipo) + ' · ' + esc(API.nomeFilial(m.filial)) + '</b><span>' + esc(m.dataHora) + ' · ' + esc(m.responsavel) + (m.obs ? ' · ' + esc(m.obs) : '') + '</span></div>' +
         '<div class="valor mono">' + sinal + Math.abs(m.qtd) + '</div><button class="btn claro peq" data-delmov="' + esc(m.id) + '" aria-label="Excluir">✕</button></li>';
     }).join('') : '<li class="vazio">Nenhum movimento ainda. Comece com “Entrada no estoque”.</li>';
     document.querySelectorAll('[data-delmov]').forEach(function (b) { b.onclick = function () { excluirMov(b.dataset.delmov); }; });
   }
 
   function linkPDV() { return location.href.replace(/admin\.html.*$/, ''); }
-  function msgCodigo(f) { return 'PDV do livro Fechado Para Balanço\nIgreja: ' + f.filial + '\nCódigo de acesso: ' + f.codigo + '\nApp: ' + linkPDV(); }
+  function msgCodigo(f) { return 'PDV do livro Fechado Para Balanço\nFilial: ' + API.nomeFilial(f.filial) + '\nCódigo de acesso: ' + f.codigo + '\nApp: ' + linkPDV(); }
   function igreja(n) { return (dados.igrejas || []).filter(function (x) { return x.filial === n; })[0]; }
 
   function renderCodigos() {
     var busca = ($('buscaIgreja').value || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-    var lista = (dados.igrejas || []).slice().sort(function (a, b) { return (b.ativa - a.ativa) || a.filial.localeCompare(b.filial); })
+    var lista = (dados.igrejas || []).slice().sort(function (a, b) { return (API.ehBarra(b.filial) - API.ehBarra(a.filial)) || (b.ativa - a.ativa) || a.filial.localeCompare(b.filial); })
       .filter(function (f) { return !busca || f.filial.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').indexOf(busca) >= 0; });
     $('listaCodigos').innerHTML = lista.length ? lista.map(function (f) {
       return '<li class="igreja' + (f.ativa ? '' : ' inativa') + '" data-gerenciar="' + esc(f.filial) + '" role="button" tabindex="0">' +
-        '<div class="nome"><b>' + esc(f.filial) + '</b>' + (f.ativa ? '' : '<span class="tag">desativada</span>') + '</div>' +
+        '<div class="nome"><b>' + esc(API.nomeFilial(f.filial)) + '</b>' + (API.ehBarra(f.filial) ? '<span class="tag">matriz</span>' : '') + (f.ativa ? '' : '<span class="tag">desativada</span>') + '</div>' +
         '<div class="cod mono">' + (f.codigo ? esc(f.codigo) : '<span class="tag canc">sem código</span>') + '</div>' +
         '<svg class="seta" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M9 6l6 6-6 6"/></svg></li>';
-    }).join('') : '<li class="vazio">Nenhuma igreja encontrada.</li>';
+    }).join('') : '<li class="vazio">Nenhuma filial encontrada.</li>';
     document.querySelectorAll('[data-gerenciar]').forEach(function (b) { b.onclick = function () { gerenciarIgreja(b.dataset.gerenciar); }; });
   }
   $('buscaIgreja').oninput = function () { if (dados) renderCodigos(); };
@@ -183,15 +198,15 @@
 
   function gerenciarIgreja(nome) {
     var f = igreja(nome);
-    abrirModal('<span class="sobre">Igreja</span><h2 class="titulo" style="font-size:32px;margin:6px 0 14px">' + esc(f.filial) + '</h2>' +
+    abrirModal('<span class="sobre">' + (API.ehBarra(f.filial) ? 'Matriz' : 'Filial') + '</span><h2 class="titulo" style="font-size:32px;margin:6px 0 14px">' + esc(API.nomeFilial(f.filial)) + '</h2>' +
       (f.ativa && f.codigo ? '<div class="grid2" style="margin-bottom:18px"><button class="btn" id="gZap">Enviar pelo WhatsApp</button><button class="btn claro" id="gCopiar">Copiar mensagem</button></div>' : '') +
       '<label class="campo"><span>Código de acesso (4 números)</span>' +
       '<div class="linha-flex"><input id="gCod" class="input mono" inputmode="numeric" maxlength="4" value="' + esc(f.codigo) + '" style="flex:1;font-size:22px;letter-spacing:.3em">' +
       '<button class="btn claro" id="gSortear" type="button">Gerar outro</button></div></label>' +
-      '<p class="pequeno" style="margin-top:-6px">Ao salvar, o código antigo para de funcionar e os caixas dessa igreja vão precisar do novo.</p>' +
+      '<p class="pequeno" style="margin-top:-6px">Ao salvar, o código antigo para de funcionar e os caixas dessa filial vão precisar do novo.</p>' +
       '<div class="grid2" style="margin-bottom:18px"><button class="btn claro" data-fechar>Fechar</button><button class="btn vermelho" id="gSalvar">Salvar código</button></div>' +
       '<div class="aviso ' + (f.ativa ? 'cinza' : 'amarelo') + '" style="align-items:center"><span style="flex:1">' +
-        (f.ativa ? 'Igreja <b>ativa</b>: aparece na lista do PDV.' : 'Igreja <b>desativada</b>: não aparece no PDV e não consegue lançar vendas.') + '</span>' +
+        (f.ativa ? 'Filial <b>ativa</b>: aparece na lista do PDV.' : 'Filial <b>desativada</b>: não aparece no PDV e não consegue lançar vendas.') + '</span>' +
         '<button class="btn ' + (f.ativa ? 'contorno' : 'vermelho') + ' peq" id="gAtivar">' + (f.ativa ? 'Desativar' : 'Reativar') + '</button></div>');
     if ($('gZap')) {
       $('gZap').onclick = function () { window.open('https://wa.me/?text=' + encodeURIComponent(msgCodigo(f)), '_blank'); };
@@ -203,7 +218,7 @@
     $('gSortear').onclick = async function () {
       if (!confirm('Gerar um código novo aleatório para ' + f.filial + '?')) return;
       this.disabled = true;
-      try { await acaoAdmin({ action: 'adminNovoCodigo', filial: f.filial }, function (r) { return 'Novo código de ' + f.filial + ': ' + r.codigo; }); gerenciarIgreja(f.filial); }
+      try { await acaoAdmin({ action: 'adminNovoCodigo', filial: f.filial }, function (r) { return 'Novo código de ' + API.nomeFilial(f.filial) + ': ' + r.codigo; }); gerenciarIgreja(f.filial); }
       catch (e) { API.toast(e.message, 'erro'); this.disabled = false; }
     };
     $('gSalvar').onclick = async function () {
@@ -224,13 +239,13 @@
   }
 
   $('btnNovaIgreja').onclick = function () {
-    abrirModal('<span class="sobre">Igrejas</span><h2 class="titulo" style="font-size:32px;margin:6px 0 14px">Nova igreja</h2>' +
-      '<label class="campo"><span>Nome da igreja</span><input id="nNome" class="input" maxlength="60" placeholder="Ex.: Recreio"></label>' +
+    abrirModal('<span class="sobre">Filiais</span><h2 class="titulo" style="font-size:32px;margin:6px 0 14px">Nova filial</h2>' +
+      '<label class="campo"><span>Nome da filial</span><input id="nNome" class="input" maxlength="60" placeholder="Ex.: Recreio"></label>' +
       '<p class="pequeno" style="margin-top:-6px">O código de acesso é gerado automaticamente. Depois você pode trocá-lo em Gerenciar.</p>' +
       '<div class="grid2"><button class="btn claro" data-fechar>Cancelar</button><button class="btn vermelho" id="nSalvar">Cadastrar</button></div>');
     setTimeout(function () { $('nNome').focus(); }, 80);
     $('nSalvar').onclick = async function () {
-      var n = $('nNome').value.trim(); if (n.length < 2) return API.toast('Digite o nome da igreja', 'erro');
+      var n = $('nNome').value.trim(); if (n.length < 2) return API.toast('Digite o nome da filial', 'erro');
       this.disabled = true; this.textContent = 'Cadastrando…';
       try { await acaoAdmin({ action: 'adminNovaFilial', nome: n }, function (r) { return r.filial + ' cadastrada · código ' + r.codigo; }); fecharModal(); }
       catch (e) { API.toast(e.message, 'erro'); this.disabled = false; this.textContent = 'Cadastrar'; }
@@ -336,7 +351,7 @@
     vs.forEach(function (v) { if (!g[v.id]) { g[v.id] = Object.assign({}, v, { qtd: 0, total: 0 }); ordem.push(v.id); } g[v.id].qtd += v.qtd; g[v.id].total += v.total; });
     $('listaVendas').innerHTML = ordem.length ? ordem.slice(0, 120).map(function (id) {
       var v = g[id], canc = v.status === 'CANCELADA';
-      return '<li><div class="info' + (canc ? ' riscado' : '') + '"><b>' + v.qtd + (v.qtd === 1 ? ' livro' : ' livros') + ' · ' + esc(v.pagamento) + (v.parcelas > 1 ? ' ' + v.parcelas + 'x' : '') + '</b><span>' + esc(v.dataHora) + ' · ' + esc(v.filial) + ' · ' + esc(v.vendedor) + (v.cliente ? ' · ' + esc(v.cliente) : '') + '</span></div>' +
+      return '<li><div class="info' + (canc ? ' riscado' : '') + '"><b>' + v.qtd + (v.qtd === 1 ? ' livro' : ' livros') + ' · ' + esc(v.pagamento) + (v.parcelas > 1 ? ' ' + v.parcelas + 'x' : '') + '</b><span>' + esc(v.dataHora) + ' · ' + esc(API.nomeFilial(v.filial)) + ' · ' + esc(v.vendedor) + (v.cliente ? ' · ' + esc(v.cliente) : '') + '</span></div>' +
         (canc ? '<span class="tag canc">Cancelada</span>' : '') + '<div class="valor mono' + (canc ? ' riscado' : '') + '">' + brl(v.total) + '</div>' +
         (canc ? '' : '<button class="btn claro peq" data-canc="' + esc(id) + '" aria-label="Cancelar">✕</button>') + '</li>';
     }).join('') : '<li class="vazio">Nenhuma venda no período.</li>';
@@ -359,7 +374,7 @@
     ];
     abrirModal('<span class="sobre">Estoque</span><h2 class="titulo" style="font-size:32px;margin:6px 0 14px">Movimentar livros</h2>' +
       '<div class="tipo-btns">' + tipos.map(function (t) { return '<button data-tipo="' + t[0] + '"><span>' + t[1] + '</span><small>' + t[2] + '</small></button>'; }).join('') + '</div>' +
-      '<label class="campo" id="campoFilial"><span>Filial</span><select id="mFilial" class="input"><option value="">Escolha…</option>' + filiais.map(function (f) { return '<option>' + esc(f) + '</option>'; }).join('') + '</select></label>' +
+      '<label class="campo" id="campoFilial"><span>Filial</span><select id="mFilial" class="input"><option value="">Escolha…</option>' + filiais.slice().sort(function (a, b) { return API.ehBarra(b) - API.ehBarra(a); }).map(function (f) { return '<option value="' + esc(f) + '">' + esc(API.nomeFilial(f)) + '</option>'; }).join('') + '</select></label>' +
       (prods.length > 1 ? '<label class="campo"><span>Produto</span><select id="mProd" class="input">' + prods.map(function (p) { return '<option value="' + esc(p.codigo) + '">' + esc(p.nome) + '</option>'; }).join('') + '</select></label>' : '') +
       '<label class="campo"><span id="lblQtd">Quantidade de livros</span><input id="mQtd" class="input mono" inputmode="numeric" placeholder="0"></label>' +
       '<p class="pequeno" id="mDica" style="margin-top:-6px"></p>' +
@@ -431,7 +446,7 @@
     var pags = dados.config.pagamentos || [];
     var linhas = [['Filial', 'Enviados', 'Vendidos', 'Saldo', 'Livros no período', 'Faturamento no período'].concat(pags)];
     dados.filiais.forEach(function (f) {
-      linhas.push([f.filial, f.enviados - f.devolvidos + f.ajustes, f.vendidosTotal, f.saldo, f.livros, f.total.toFixed(2).replace('.', ',')]
+      linhas.push([API.nomeFilial(f.filial), f.enviados - f.devolvidos + f.ajustes, f.vendidosTotal, f.saldo, f.livros, f.total.toFixed(2).replace('.', ',')]
         .concat(pags.map(function (p) { return (f.porPagamento[p] || 0).toFixed(2).replace('.', ','); })));
     });
     var csv = '\ufeff' + linhas.map(function (l) { return l.map(function (c) { return '"' + String(c).replace(/"/g, '""') + '"'; }).join(';'); }).join('\n');

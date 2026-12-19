@@ -93,6 +93,7 @@
       <div class="kpi"><small style="display:flex;align-items:center">Faturamento <button type="button" class="olho"></button></small><b class="vermelho mono" id="kTotal">—</b><span id="kVendas"></span></div>
       <div class="kpi"><small>Livros vendidos</small><b class="mono" id="kLivros">—</b><span id="kTicket"></span></div>
       <div class="kpi"><small>Estoque central</small><b class="mono" id="kCentral">—</b><span id="kCentralSub"></span></div>
+      <div class="kpi"><small>Estoque Barra</small><b class="mono" id="kBarra">—</b><span>enviados − vendidos</span></div>
       <div class="kpi"><small>Livros nas filiais</small><b class="mono" id="kFiliais">—</b><span>enviados − vendidos</span></div>
     </div>
 
@@ -105,8 +106,8 @@
     </div>
 
     <div class="card">
-      <div class="linha-flex" style="margin-bottom:8px"><h2 style="margin:0">Filiais</h2><span class="spacer"></span>
-        <span class="pequeno">Toque numa filial para ver as vendas dela</span>
+      <div class="linha-flex" style="margin-bottom:8px"><h2 style="margin:0">Barra e filiais</h2><span class="spacer"></span>
+        <span class="pequeno">Toque numa linha para ver as vendas</span>
         <button class="btn claro peq" id="btnCsv">Baixar CSV</button></div>
       <div class="tabela-wrap"><table class="tabela" id="tabFiliais"></table></div>
     </div>
@@ -124,10 +125,10 @@
     </div>
 
     <div class="card" id="cardIgrejas">
-      <div class="linha-flex" style="margin-bottom:6px"><h2 style="margin:0">Igrejas e códigos de acesso</h2><span class="spacer"></span>
-        <input id="buscaIgreja" class="input" placeholder="Buscar igreja" style="width:180px;padding:8px 12px;font-size:16px">
-        <button class="btn vermelho peq" id="btnNovaIgreja">+ Nova igreja</button></div>
-      <p class="pequeno" style="margin:0 0 6px">Toque numa igreja para enviar o código pelo WhatsApp, trocar o código ou desativar.</p>
+      <div class="linha-flex" style="margin-bottom:6px"><h2 style="margin:0">Barra, filiais e códigos de acesso</h2><span class="spacer"></span>
+        <input id="buscaIgreja" class="input" placeholder="Buscar filial" style="width:180px;padding:8px 12px;font-size:16px">
+        <button class="btn vermelho peq" id="btnNovaIgreja">+ Nova filial</button></div>
+      <p class="pequeno" style="margin:0 0 6px">Toque na Barra ou numa filial para enviar o código pelo WhatsApp, trocar o código ou desativar.</p>
       <ul class="lista" id="listaCodigos"></ul>
     </div>
 

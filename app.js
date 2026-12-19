@@ -29,7 +29,7 @@
   /* ---------- Entrada ---------- */
   function montarFiliais() {
     var sel = $('selFilial'), atual = sel.value || (sessao && sessao.filial) || ls.get('pdv_ultFilial', '');
-    sel.innerHTML = '<option value="">Escolha a filial…</option>' + cfg.filiais.map(function (f) { return '<option>' + esc(f) + '</option>'; }).join('');
+    sel.innerHTML = '<option value="">Escolha a Barra ou a filial…</option>' + cfg.filiais.slice().sort(function (a, b) { return API.ehBarra(b) - API.ehBarra(a); }).map(function (f) { return '<option value="' + esc(f) + '">' + esc(API.nomeFilial(f)) + '</option>'; }).join('');
     if (atual) sel.value = atual;
     $('inpNome').value = $('inpNome').value || ls.get('pdv_ultNome', '');
     preencherCodigo();
@@ -86,7 +86,12 @@
   function abrirApp() {
     $('telaEntrada').classList.add('oculto');
     $('telaApp').classList.remove('oculto');
-    $('lblFilial').textContent = sessao.filial;
+    $('lblFilial').textContent = API.nomeFilial(sessao.filial);
+    // Na Barra (matriz) os textos dizem "Barra" em vez de "filial"
+    document.querySelectorAll('.kpi small').forEach(function (el) {
+      if (!el.dataset.orig) el.dataset.orig = el.textContent;
+      el.textContent = API.ehBarra(sessao.filial) ? el.dataset.orig.replace(/na filial/i, 'na Barra') : el.dataset.orig;
+    });
     $('lblNome').textContent = 'Caixa: ' + sessao.vendedor;
     novaVenda();
     trocarAba('venda');

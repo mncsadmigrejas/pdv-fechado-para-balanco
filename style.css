@@ -202,3 +202,8 @@ html:not(.ver-valores) .sigilo .sig-m { display: inline; }
 .olho:focus-visible { outline: 2px solid var(--vermelho); outline-offset: 2px; }
 .kpi #kTotal .sigilo, .kpi #kTotal .sig-v { font-size: inherit; color: inherit; font-family: inherit; }
 .kpi #kTotal .sig-m { font-family: Inter, system-ui, sans-serif; font-weight: 800; font-size: 26px; letter-spacing: .12em; color: inherit; }
+
+/* Admin: Barra (matriz) separada das filiais */
+tr.secao td { background: #fafafa; font-size: 11px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: var(--cinza); padding-top: 10px; padding-bottom: 6px; }
+tr.linha-barra td:first-child b { color: var(--vermelho); }
+tr.subtotal td { font-weight: 700; background: #fafafa; }
