@@ -107,12 +107,12 @@
     var geral = { total: Math.round((t.total + fu.total) * 100) / 100, livros: t.livros + fu.livros, vendas: t.vendas + fu.vendas, porPagamento: {} };
     [t.porPagamento, fu.porPagamento || {}].forEach(function (pp) { Object.keys(pp).forEach(function (k) { geral.porPagamento[k] = Math.round(((geral.porPagamento[k] || 0) + pp[k]) * 100) / 100; }); });
     $('kTotal').innerHTML = API.sigilo(brl(geral.total));
-    $('kVendas').innerHTML = 'Barra ' + API.sigilo(brl(bar.total)) + ' · Filiais ' + API.sigilo(brl(fil.total)) + (fu.vendas ? ' · Funcionários ' + API.sigilo(brl(fu.total)) : '');
+    $('kVendas').innerHTML = '<span class="linha-kpi">Barra ' + API.sigilo(brl(bar.total)) + '</span><span class="linha-kpi">Filiais ' + API.sigilo(brl(fil.total)) + '</span>' + (fu.vendas ? '<span class="linha-kpi">Funcionários ' + API.sigilo(brl(fu.total)) + '</span>' : '');
     $('kLivros').textContent = geral.livros;
-    $('kTicket').textContent = bar.livros + ' na Barra · ' + fil.livros + ' nas filiais' + (fu.livros ? ' · ' + fu.livros + ' funcionários' : '');
+    $('kTicket').innerHTML = '<span class="linha-kpi">' + bar.livros + ' na Barra</span><span class="linha-kpi">' + fil.livros + ' nas filiais</span>' + (fu.livros ? '<span class="linha-kpi">' + fu.livros + ' funcionários</span>' : '');
     $('kCentral').textContent = d.central.saldo;
     $('kCentral').className = 'mono' + (d.central.saldo < 0 ? ' vermelho' : '');
-    $('kCentralSub').textContent = d.central.entradas + ' entraram · ' + (d.central.enviados - d.central.devolvidos) + ' enviados para Barra e filiais';
+    $('kCentralSub').innerHTML = '<span class="linha-kpi">' + d.central.entradas + ' entraram</span><span class="linha-kpi">' + (d.central.enviados - d.central.devolvidos) + ' enviados</span>';
     $('kBarra').textContent = bar.saldo;
     $('kFiliais').textContent = fil.saldo;
 
